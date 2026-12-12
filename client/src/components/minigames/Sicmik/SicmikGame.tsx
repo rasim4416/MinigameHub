@@ -139,8 +139,12 @@ export default function SicmikGame() {
     [send],
   );
 
-  const roundKey = room?.round ? `${room.round.number}-${room.phase}` : "";
-  useEffect(() => setFakeError(null), [roundKey]);
+  const mainRef = useRef<HTMLElement>(null);
+  const screenKey = room ? `${room.phase}-${room.round?.number ?? 0}` : session ? "resume" : "entry";
+  useEffect(() => {
+    setFakeError(null);
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [screenKey]);
 
   const changeName = (value: string) => {
     setName(value);
@@ -282,7 +286,9 @@ export default function SicmikGame() {
         </div>
       )}
 
-      <main className="sc-main">{content}</main>
+      <main className="sc-main" ref={mainRef}>
+        {content}
+      </main>
 
       {confirmLeave && (
         <div className="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="sc-leave-title">
