@@ -12,7 +12,7 @@ A React-based minigame hub with a 4x4 grid menu. Each game is a self-contained c
 
 | File | Purpose |
 |------|---------|
-| `client/src/lib/stores/useMinigames.tsx` | Central game registry (all 16 slots) |
+| `client/src/lib/stores/useMinigames.tsx` | Central game registry (available games and "In the oven" entries) |
 | `client/src/components/minigames/GameArea.tsx` | Routes each game ID to its component |
 | `client/src/pages/MinigamePage.tsx` | Page wrapper for individual games |
 | `client/src/components/minigames/GameMenu.tsx` | 4x4 grid menu |
@@ -54,6 +54,16 @@ A React-based minigame hub with a 4x4 grid menu. Each game is a self-contained c
 - Lobby: `client/src/components/minigames/Chess/MultiplayerChess.tsx` — create/join room, augment selection
 - Sync: full state snapshot sent after every turn-ending action via `onSnapshot` → WebSocket relay → `applySnapshot` on opponent
 - `MpConfig` interface exported from `ChessGame.tsx`; includes `myColor`, initial augments, `onSnapshot`, `incomingSnapshot`, `opponentLeft`
+
+### Sıçmık (`sicmik`) — Parts 1–2 COMPLETE (Part 3, visual polish, planned)
+- Online-only Turkish bluffing party game for 2–6 players: each round everyone privately writes a fake answer to a trivia question, then tries to pick the real answer among the shuffled fakes
+- Scoring: +1 for finding the truth, +2 for every player fooled by your fake (`SICMIK_POINTS` in `shared/sicmik.ts`)
+- Server-authoritative WebSocket at `/sicmik-ws` (`server/sicmik/index.ts`): 5-letter room codes, host-only settings (rounds, write/vote seconds, category), ready check, phase timers that end early once everyone is done, host migration, reconnect via a session token kept in `sessionStorage` (per tab). The answer and other players' fakes never reach the browser before the reveal.
+- Pure rules in `server/sicmik/game.ts`: answer normalisation, "too close to the truth" check, option building (identical fakes merge, decoys fill missing ones), scoring
+- Protocol types and limits shared by client and server: `shared/sicmik.ts`
+- Client: `client/src/components/minigames/Sicmik/` — `SicmikGame.tsx` (socket, session, screen switching), `EntryScreen`, `LobbyScreen`, `RoundScreen`, `Leaderboard` (live scores), `FinalScreen`
+- **Questions**: edit `server/sicmik/questions.ts` (`SICMIK_CATEGORIES`, `SICMIK_QUESTIONS`). Each question has a unique `id`, a `category`, the `prompt`, the `answer`, optional `alternatives` (other accepted spellings; fakes too close to these are rejected too) and optional `decoys` (house answers that fill in for missing or duplicate fakes). The current questions are placeholders.
+- Tests: `npx tsx scripts/test-sicmik.mts` (rules plus a full multi-client protocol run)
 
 ## Adding a New Game
 
