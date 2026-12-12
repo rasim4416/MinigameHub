@@ -29,6 +29,7 @@ const PODIUM_ORDER = [1, 0, 2];
 export default function FinalScreen({ room, onBackToLobby }: FinalScreenProps) {
   const ranked = rankPlayers(room.players);
   const winners = ranked.filter((r) => r.rank === 1).map((r) => r.player);
+  const forfeit = room.finishReason === "not_enough_players";
   const isHost = room.hostId === room.youId;
   const podium = PODIUM_ORDER.map((i) => ranked[i]).filter(Boolean);
   const awards = AWARDS.map((a) => ({ ...a, result: awardWinners(room.players, a.stat) })).filter(
@@ -37,65 +38,37 @@ export default function FinalScreen({ room, onBackToLobby }: FinalScreenProps) {
 
   return (
     <div className="sc-screen sc-final">
-      {room.finishReason === "not_enough_players" && (
+      {forfeit && (
         <p className="sc-banner" role="status">
-          Yeterli oyuncu kalmadığı için oyun erken bitti.
+          Diğer oyuncular ayrıldığı için oyun erken bitti.
         </p>
       )}
 
       <header className="sc-final__head">
-        <span className="sc-label">Oyun bitti</span>
+        <span className="sc-label">{forfeit ? "Oyun erken bitti" : "Oyun bitti"}</span>
         <h2 className="sc-title">
-          {winners.length > 1 ? "Berabere!" : `${winners[0]?.name ?? ""} kazandı!`}
+          {forfeit
+            ? "Hükmen galibiyet!"
+            : winners.length > 1
+              ? "Berabere!"
+              : `${winners[0]?.name ?? ""} kazandı!`}
         </h2>
-        {winners.length > 1 && (
+        {!forfeit && winners.length > 1 && (
           <p className="sc-tagline">{winners.map((w) => w.name).join(" & ")} zirveyi paylaştı.</p>
         )}
       </header>
 
-      <div className="sc-podium">
-        {podium.map(({ player, rank }) => (
-          <div key={player.id} className={`sc-podium__spot sc-podium__spot--${rank}`}>
-            {rank === 1 && <Crown className="sc-podium__crown" size={22} aria-hidden />}
-            <Avatar name={player.name} color={player.color} size={rank === 1 ? 64 : 50} />
-            <span className="sc-podium__name">{player.name}</span>
-            <span className="sc-podium__score">{player.score} puan</span>
-            <span className="sc-podium__block">{rank}</span>
-          </div>
-        ))}
-      </div>
-
-      <div className="sc-final__grid">
-        <div className="sc-card sc-final__table">
-          <table className="sc-table">
-            <thead>
-              <tr>
-                <th scope="col">#</th>
-                <th scope="col">Oyuncu</th>
-                <th scope="col">Puan</th>
-                <th scope="col">Doğru</th>
-                <th scope="col">Sıçırttı</th>
-                <th scope="col">Sıçtı</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ranked.map(({ player: p, rank }) => (
-                <tr key={p.id} className={p.id === room.youId ? "is-me" : ""}>
-                  <td>{rank}</td>
-                  <td>
-                    <span className="sc-table__who">
-                      <Avatar name={p.name} color={p.color} size={24} dim={!p.connected} />
-                      {p.name}
-                    </span>
-                  </td>
-                  <td className="sc-table__score">{p.score}</td>
-                  <td>{p.stats.correct}</td>
-                  <td>{p.stats.fooledOthers}</td>
-                  <td>{p.stats.gotFooled}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className={`sc-final__top${awards.length > 0 ? " has-awards" : ""}`}>
+        <div className="sc-podium">
+          {podium.map(({ player, rank }) => (
+            <div key={player.id} className={`sc-podium__spot sc-podium__spot--${rank}`}>
+              {rank === 1 && <Crown className="sc-podium__crown" size={22} aria-hidden />}
+              <Avatar name={player.name} color={player.color} size={rank === 1 ? 56 : 44} />
+              <span className="sc-podium__name">{player.name}</span>
+              <span className="sc-podium__score">{player.score} puan</span>
+              <span className="sc-podium__block">{rank}</span>
+            </div>
+          ))}
         </div>
 
         {awards.length > 0 && (
@@ -114,6 +87,38 @@ export default function FinalScreen({ room, onBackToLobby }: FinalScreenProps) {
             ))}
           </div>
         )}
+      </div>
+
+      <div className="sc-card sc-final__table">
+        <table className="sc-table">
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Oyuncu</th>
+              <th scope="col">Puan</th>
+              <th scope="col">Doğru</th>
+              <th scope="col">Sıçırttı</th>
+              <th scope="col">Sıçtı</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ranked.map(({ player: p, rank }) => (
+              <tr key={p.id} className={p.id === room.youId ? "is-me" : ""}>
+                <td>{rank}</td>
+                <td>
+                  <span className="sc-table__who">
+                    <Avatar name={p.name} color={p.color} size={24} dim={!p.connected} />
+                    {p.name}
+                  </span>
+                </td>
+                <td className="sc-table__score">{p.score}</td>
+                <td>{p.stats.correct}</td>
+                <td>{p.stats.fooledOthers}</td>
+                <td>{p.stats.gotFooled}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
       <div className="sc-final__actions">
