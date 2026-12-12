@@ -1,0 +1,161 @@
+/** Wire protocol and shared limits for the Sıçmık party game (server: server/sicmik). */
+
+export const SICMIK_WS_PATH = "/sicmik-ws";
+
+export const SICMIK_MIN_PLAYERS = 2;
+export const SICMIK_MAX_PLAYERS = 6;
+export const SICMIK_NAME_MAX_LENGTH = 16;
+export const SICMIK_FAKE_MAX_LENGTH = 60;
+export const SICMIK_CODE_LENGTH = 5;
+
+export const SICMIK_POINTS = {
+  /** Picking the real answer. */
+  correct: 1,
+  /** Each other player who picks your fake answer. */
+  perFooled: 2,
+} as const;
+
+export const SICMIK_ROUND_OPTIONS = [3, 5, 7, 10] as const;
+export const SICMIK_WRITE_SECONDS_OPTIONS = [10, 15, 20, 30, 45] as const;
+export const SICMIK_VOTE_SECONDS_OPTIONS = [10, 15, 20, 30] as const;
+
+export const SICMIK_MIXED_CATEGORY_ID = "karisik";
+
+export interface SicmikSettings {
+  rounds: number;
+  writeSeconds: number;
+  voteSeconds: number;
+  categoryId: string;
+}
+
+export const SICMIK_DEFAULT_SETTINGS: SicmikSettings = {
+  rounds: 5,
+  writeSeconds: 15,
+  voteSeconds: 15,
+  categoryId: SICMIK_MIXED_CATEGORY_ID,
+};
+
+export type SicmikPhase = "lobby" | "writing" | "voting" | "reveal" | "finished";
+
+export type SicmikFinishReason = "completed" | "not_enough_players";
+
+export interface SicmikCategoryInfo {
+  id: string;
+  label: string;
+  emoji: string;
+  questionCount: number;
+}
+
+export interface SicmikPlayerStats {
+  correct: number;
+  fooledOthers: number;
+  gotFooled: number;
+}
+
+export interface SicmikPlayerView {
+  id: string;
+  name: string;
+  /** Stable palette index (0–5) within the room. */
+  color: number;
+  isHost: boolean;
+  ready: boolean;
+  connected: boolean;
+  score: number;
+  submitted: boolean;
+  voted: boolean;
+  stats: SicmikPlayerStats;
+}
+
+export interface SicmikPersonRef {
+  id: string;
+  name: string;
+  color: number;
+}
+
+export interface SicmikOptionView {
+  id: string;
+  text: string;
+  /** The viewer wrote this option (it can't be picked by them). */
+  mine: boolean;
+  /** Only sent once the round is revealed. */
+  correct?: boolean;
+  house?: boolean;
+  authors?: SicmikPersonRef[];
+  voters?: SicmikPersonRef[];
+}
+
+export interface SicmikRoundView {
+  number: number;
+  total: number;
+  prompt: string;
+  categoryId: string;
+  yourFake: string | null;
+  yourVote: string | null;
+  /** Null while fake answers are being written. */
+  options: SicmikOptionView[] | null;
+  /** Only sent once the round is revealed. */
+  answer: string | null;
+  deltas: Record<string, number> | null;
+}
+
+export interface SicmikRoomState {
+  code: string;
+  youId: string;
+  hostId: string;
+  phase: SicmikPhase;
+  settings: SicmikSettings;
+  categories: SicmikCategoryInfo[];
+  players: SicmikPlayerView[];
+  timer: { remainingMs: number; totalMs: number } | null;
+  round: SicmikRoundView | null;
+  finishReason: SicmikFinishReason | null;
+}
+
+export type SicmikClientMessage =
+  | { type: "create"; name: string }
+  | { type: "join"; code: string; name: string }
+  | { type: "resume"; code: string; playerId: string; token: string }
+  | { type: "leave" }
+  | { type: "update_settings"; settings: Partial<SicmikSettings> }
+  | { type: "set_ready"; ready: boolean }
+  | { type: "start" }
+  | { type: "submit_fake"; text: string }
+  | { type: "vote"; optionId: string }
+  | { type: "next" }
+  | { type: "back_to_lobby" }
+  | { type: "ping" };
+
+export type SicmikErrorCode =
+  | "ROOM_NOT_FOUND"
+  | "ROOM_FULL"
+  | "GAME_IN_PROGRESS"
+  | "NAME_REQUIRED"
+  | "SESSION_EXPIRED"
+  | "SESSION_REPLACED"
+  | "NOT_HOST"
+  | "NOT_ENOUGH_PLAYERS"
+  | "PLAYERS_NOT_READY"
+  | "NO_QUESTIONS"
+  | "ANSWER_TOO_CLOSE"
+  | "EMPTY_ANSWER"
+  | "OWN_ANSWER"
+  | "INVALID"
+  | "SERVER_BUSY";
+
+export type SicmikServerMessage =
+  | { type: "session"; code: string; playerId: string; token: string }
+  | { type: "state"; state: SicmikRoomState }
+  | { type: "error"; code: SicmikErrorCode; message: string }
+  | { type: "left" }
+  | { type: "pong" };
+
+/** Collapses whitespace and caps length by code point so emoji are never split. */
+export function cleanText(raw: unknown, maxLength: number): string {
+  if (typeof raw !== "string") return "";
+  return Array.from(raw.replace(/\s+/g, " ").trim()).slice(0, maxLength).join("").trim();
+}
+
+export function cleanRoomCode(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, SICMIK_CODE_LENGTH);
+}

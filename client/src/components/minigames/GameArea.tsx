@@ -9,13 +9,14 @@ import BarricadeGame from "./Barricade/BarricadeGame";
 import BlackjackGame from "./Blackjack/BlackjackGame";
 import ChessHub from "./Chess/ChessHub";
 import SimplifiedReactionTest from "./ReactionTest/SimplifiedReactionTest";
+import SicmikGame from "./Sicmik/SicmikGame";
 
 interface GameAreaProps {
   game: GameType;
 }
 
 const GameArea = ({ game }: GameAreaProps) => {
-  const isDedicatedGame = game.id === "speed-typer" || game.id === "barricade" || game.id === "blackjack" || game.id === "chess" || game.id === "reaction-test";
+  const isDedicatedGame = game.id === "speed-typer" || game.id === "barricade" || game.id === "blackjack" || game.id === "chess" || game.id === "reaction-test" || game.id === "sicmik";
   const [isLoading, setIsLoading] = useState(!isDedicatedGame);
   const [gameStarted, setGameStarted] = useState(false);
   const [score, setScore] = useState(0);
@@ -91,6 +92,10 @@ const GameArea = ({ game }: GameAreaProps) => {
 
     if (game.id === "reaction-test") {
       return <SimplifiedReactionTest />;
+    }
+
+    if (game.id === "sicmik") {
+      return <SicmikGame />;
     }
 
     // Barricade Game
@@ -187,7 +192,7 @@ const GameArea = ({ game }: GameAreaProps) => {
   
   const isChess = game.id === "chess";
   const isBlackjack = game.id === "blackjack";
-  const isFullHeight = isBlackjack || game.id === "speed-typer" || game.id === "reaction-test";
+  const isFullHeight = isBlackjack || game.id === "speed-typer" || game.id === "reaction-test" || game.id === "sicmik";
 
   return (
     <Card className={cn(
