@@ -12,7 +12,7 @@ interface MinigamesState {
   games: GameType[];
 }
 
-// 16 game placeholders for the 4x4 grid
+// Unavailable entries are listed under "In the oven" on the hub.
 export const useMinigames = create<MinigamesState>(() => ({
   games: [
     {
@@ -41,6 +41,13 @@ export const useMinigames = create<MinigamesState>(() => ({
       title: "Chess",
       icon: "♟️",
       description: "Classic 2-player chess — roguelike augments coming soon",
+      isAvailable: true
+    },
+    {
+      id: "sicmik",
+      title: "Sıçmık",
+      icon: "💩",
+      description: "2-6 kişilik online blöf oyunu: sahte cevaplarla arkadaşlarını kandır, gerçeği bul.",
       isAvailable: true
     },
     {
