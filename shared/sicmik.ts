@@ -15,7 +15,8 @@ export const SICMIK_POINTS = {
   perFooled: 2,
 } as const;
 
-export const SICMIK_ROUND_OPTIONS = [3, 5, 7, 10] as const;
+export const SICMIK_MIN_ROUNDS = 3;
+export const SICMIK_MAX_ROUNDS = 20;
 export const SICMIK_WRITE_SECONDS_OPTIONS = [10, 15, 20, 30, 45] as const;
 export const SICMIK_VOTE_SECONDS_OPTIONS = [10, 15, 20, 30] as const;
 

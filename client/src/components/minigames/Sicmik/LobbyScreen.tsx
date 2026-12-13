@@ -1,8 +1,10 @@
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Check, Copy, Crown, Link2, Lock, Play, Settings2, WifiOff } from "lucide-react";
 import {
   SICMIK_MAX_PLAYERS,
+  SICMIK_MAX_ROUNDS,
   SICMIK_MIN_PLAYERS,
-  SICMIK_ROUND_OPTIONS,
+  SICMIK_MIN_ROUNDS,
   SICMIK_VOTE_SECONDS_OPTIONS,
   SICMIK_WRITE_SECONDS_OPTIONS,
   type SicmikRoomState,
@@ -12,9 +14,65 @@ import { Avatar, copyText } from "./ui";
 
 interface LobbyScreenProps {
   room: SicmikRoomState;
-  onSettings: (patch: Partial<SicmikSettings>) => void;
+  onSettings: (patch: Partial<SicmikSettings>) => boolean;
   onReady: (ready: boolean) => void;
   onStart: () => void;
+}
+
+function RoundsSlider({
+  value,
+  locked,
+  onChange,
+}: {
+  value: number;
+  locked: boolean;
+  onChange: (rounds: number) => boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  // While dragging, the server echoes values we have already moved past.
+  const pending = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (pending.current !== null && pending.current !== value && !locked) return;
+    pending.current = null;
+    setDraft(value);
+  }, [value, locked]);
+
+  const pick = (next: number) => {
+    if (next === draft) return;
+    if (!onChange(next)) return;
+    pending.current = next;
+    setDraft(next);
+  };
+
+  const fill = (draft - SICMIK_MIN_ROUNDS) / (SICMIK_MAX_ROUNDS - SICMIK_MIN_ROUNDS);
+  return (
+    <div className="sc-setting">
+      <div className="sc-setting__head">
+        <label htmlFor="sc-rounds" className="sc-label">
+          Tur sayısı
+        </label>
+        <span className="sc-setting__value">{draft} tur</span>
+      </div>
+      <input
+        id="sc-rounds"
+        type="range"
+        className="sc-range"
+        min={SICMIK_MIN_ROUNDS}
+        max={SICMIK_MAX_ROUNDS}
+        step={1}
+        value={draft}
+        disabled={locked}
+        aria-valuetext={`${draft} tur`}
+        style={{ "--p": fill } as CSSProperties}
+        onChange={(e) => pick(Number(e.target.value))}
+      />
+      <div className="sc-range__scale" aria-hidden>
+        <span>{SICMIK_MIN_ROUNDS}</span>
+        <span>{SICMIK_MAX_ROUNDS}</span>
+      </div>
+    </div>
+  );
 }
 
 function SettingRow({
@@ -157,12 +215,10 @@ export default function LobbyScreen({ room, onSettings, onReady, onStart }: Lobb
             )}
           </div>
           <div className="sc-settings">
-            <SettingRow
-              label="Tur sayısı"
-              options={SICMIK_ROUND_OPTIONS}
+            <RoundsSlider
               value={room.settings.rounds}
               locked={!isHost}
-              onPick={(rounds) => onSettings({ rounds })}
+              onChange={(rounds) => onSettings({ rounds })}
             />
             <SettingRow
               label="Sahte cevap yazma süresi"

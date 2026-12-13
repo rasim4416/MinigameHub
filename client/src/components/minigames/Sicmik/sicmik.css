@@ -481,6 +481,64 @@
 }
 .sc-settings { display: flex; flex-direction: column; gap: 14px; }
 .sc-setting { display: flex; flex-direction: column; gap: 7px; }
+.sc-setting__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sc-setting__value { font: 800 14px var(--sc-mono); color: #fff; }
+
+.sc-range {
+  --p: 0;
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.sc-range:focus { outline: none; }
+.sc-range::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, var(--sc-from), var(--sc-to)) 0 0 / calc(11px + (100% - 22px) * var(--p)) 100% no-repeat,
+    rgba(10, 6, 16, 0.8);
+  box-shadow: inset 0 0 0 1px var(--sc-line);
+}
+.sc-range::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -7px;
+  border-radius: 50%;
+  border: 3px solid var(--sc-to);
+  background: #fff;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--sc-to) 45%, transparent);
+  transition: transform 0.15s, box-shadow 0.15s;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.sc-range::-moz-range-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(10, 6, 16, 0.8);
+  box-shadow: inset 0 0 0 1px var(--sc-line);
+}
+.sc-range::-moz-range-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--sc-from), var(--sc-to));
+}
+.sc-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid var(--sc-to);
+  background: #fff;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--sc-to) 45%, transparent);
+}
+.sc-range:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.08); }
+.sc-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--sc-from) 35%, transparent); }
+.sc-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--sc-from) 35%, transparent); }
+.sc-range:disabled { cursor: not-allowed; opacity: 0.55; }
+.sc-range__scale { display: flex; justify-content: space-between; font: 700 10.5px var(--sc-mono); color: var(--sc-dim); }
 
 .sc-seg {
   display: flex;

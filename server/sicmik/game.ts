@@ -1,7 +1,8 @@
 import { randomBytes, randomInt } from "crypto";
 import {
+  SICMIK_MAX_ROUNDS,
+  SICMIK_MIN_ROUNDS,
   SICMIK_POINTS,
-  SICMIK_ROUND_OPTIONS,
   SICMIK_VOTE_SECONDS_OPTIONS,
   SICMIK_WRITE_SECONDS_OPTIONS,
   type SicmikSettings,
@@ -178,6 +179,10 @@ function pickAllowed(value: unknown, allowed: readonly number[], fallback: numbe
   return typeof value === "number" && allowed.includes(value) ? value : fallback;
 }
 
+function pickInRange(value: unknown, min: number, max: number, fallback: number): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+}
+
 export function applySettingsPatch(
   current: SicmikSettings,
   patch: unknown,
@@ -186,7 +191,7 @@ export function applySettingsPatch(
   if (!patch || typeof patch !== "object") return current;
   const p = patch as Record<string, unknown>;
   return {
-    rounds: pickAllowed(p.rounds, SICMIK_ROUND_OPTIONS, current.rounds),
+    rounds: pickInRange(p.rounds, SICMIK_MIN_ROUNDS, SICMIK_MAX_ROUNDS, current.rounds),
     writeSeconds: pickAllowed(p.writeSeconds, SICMIK_WRITE_SECONDS_OPTIONS, current.writeSeconds),
     voteSeconds: pickAllowed(p.voteSeconds, SICMIK_VOTE_SECONDS_OPTIONS, current.voteSeconds),
     categoryId:
