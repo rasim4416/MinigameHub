@@ -27,7 +27,7 @@ export default function Leaderboard({ room }: { room: SicmikRoomState }) {
               className={`sc-board__row${p.id === room.youId ? " is-me" : ""}${p.connected ? "" : " is-offline"}`}
             >
               <span className={`sc-board__rank sc-rank-${rank}`}>{rank}</span>
-              <Avatar name={p.name} color={p.color} size={30} dim={!p.connected} />
+              <Avatar name={p.name} color={p.color} avatar={p.avatar} size={30} dim={!p.connected} />
               <span className="sc-board__who">
                 <span className="sc-board__name">
                   <span className="sc-board__name-text">{p.name}</span>

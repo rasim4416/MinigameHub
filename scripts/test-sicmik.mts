@@ -4,11 +4,13 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
 import {
+  SICMIK_AVATARS,
   SICMIK_DEFAULT_SETTINGS,
   SICMIK_MAX_PLAYERS,
   SICMIK_MAX_ROUNDS,
   SICMIK_MIN_ROUNDS,
   SICMIK_WS_PATH,
+  isSicmikAvatar,
   type SicmikRoomState,
   type SicmikServerMessage,
 } from "../shared/sicmik.ts";
@@ -316,11 +318,12 @@ const truthId = (s: SicmikRoomState) => {
 };
 
 const ayse = await Client.open("Ayşe");
-ayse.send({ type: "create", name: "  Ayşe  " });
+ayse.send({ type: "create", name: "  Ayşe  ", avatar: "🦊" });
 const lobby = await ayse.waitState(inPhase("lobby"), "room created");
 assert.equal(lobby.players.length, 1);
 assert.equal(lobby.hostId, lobby.youId);
 assert.equal(ayse.me().name, "Ayşe");
+assert.equal(ayse.me().avatar, "🦊");
 assert.ok(ayse.session?.token, "a resume token is issued");
 const code = lobby.code;
 assert.match(code, /^[A-Z]{5}$/);
@@ -330,13 +333,17 @@ bora.send({ type: "join", code: "zzzzz", name: "Bora" });
 await bora.expectError("ROOM_NOT_FOUND");
 bora.send({ type: "join", code, name: "   " });
 await bora.expectError("NAME_REQUIRED");
-bora.send({ type: "join", code: code.toLowerCase(), name: "Bora" });
+bora.send({ type: "join", code: code.toLowerCase(), name: "Bora", avatar: "💩" });
 await bora.waitState((s) => s.players.length === 2, "Bora in lobby");
+const boraAvatar = bora.me().avatar;
+assert.ok(isSicmikAvatar(boraAvatar) && boraAvatar !== "🦊", "an unknown pick gets a free character instead");
 
 const cem = await Client.open("Cem");
-cem.send({ type: "join", code, name: "Cem" });
+const cemAvatar = SICMIK_AVATARS.find((a) => a !== "🦊" && a !== boraAvatar)!;
+cem.send({ type: "join", code, name: "Cem", avatar: cemAvatar });
 await ayse.waitState((s) => s.players.length === 3, "three players");
 assert.deepEqual(ayse.state!.players.map((p) => p.color), [0, 1, 2], "each player gets their own color");
+assert.equal(byName(ayse.state!, "Cem").avatar, cemAvatar);
 
 bora.send({ type: "update_settings", settings: { rounds: 7 } });
 await bora.expectError("NOT_HOST");
@@ -405,6 +412,7 @@ assert.equal(byName(reveal, "Cem").score, 0);
 const tayyip = reveal.round!.options!.find((o) => o.text === "tayyip")!;
 assert.deepEqual(tayyip.authors!.map((p) => p.name), ["Ayşe"]);
 assert.deepEqual(tayyip.voters!.map((p) => p.name), ["Cem"]);
+assert.deepEqual([tayyip.authors![0].avatar, tayyip.voters![0].avatar], ["🦊", cemAvatar]);
 assert.equal(reveal.round!.options!.find((o) => o.correct)!.voters!.length, 2);
 assert.equal(byName(reveal, "Cem").stats.gotFooled, 1);
 assert.equal(byName(reveal, "Ayşe").stats.fooledOthers, 1);
@@ -476,10 +484,18 @@ assert.ok(byName(migrated, "Bora").ready);
 const extras: Client[] = [];
 for (let i = 0; i < SICMIK_MAX_PLAYERS - 2; i++) {
   const c = await Client.open(`Ek ${i}`);
-  c.send({ type: "join", code, name: `Ek ${i}` });
+  c.send({ type: "join", code, name: `Ek ${i}`, ...(i === 0 ? { avatar: cemAvatar } : {}) });
   await c.waitState((s) => s.players.length === 3 + i, `extra ${i} joined`);
   extras.push(c);
 }
+const full = await bora2.waitState((s) => s.players.length === SICMIK_MAX_PLAYERS, "room full");
+assert.equal(byName(full, "Ek 0").avatar, cemAvatar, "two players may pick the same character");
+const autoPicked = full.players.filter((p) => /^Ek [1-9]/.test(p.name)).map((p) => p.avatar);
+assert.equal(
+  new Set([...autoPicked, boraAvatar, cemAvatar]).size,
+  autoPicked.length + 2,
+  "players without a pick get a character nobody has yet",
+);
 const seventh = await Client.open("Yedinci");
 seventh.send({ type: "join", code, name: "Yedinci" });
 await seventh.expectError("ROOM_FULL");

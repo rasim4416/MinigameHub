@@ -2,6 +2,7 @@ import type { Server } from "http";
 import { randomBytes, randomInt } from "crypto";
 import { WebSocket, WebSocketServer } from "ws";
 import {
+  SICMIK_AVATARS,
   SICMIK_CODE_LENGTH,
   SICMIK_DEFAULT_SETTINGS,
   SICMIK_FAKE_MAX_LENGTH,
@@ -12,6 +13,7 @@ import {
   SICMIK_WS_PATH,
   cleanRoomCode,
   cleanText,
+  isSicmikAvatar,
   lowercaseTr,
   type SicmikCategoryInfo,
   type SicmikErrorCode,
@@ -76,6 +78,7 @@ interface Player {
   token: string;
   name: string;
   color: number;
+  avatar: string;
   ws: WebSocket | null;
   ready: boolean;
   score: number;
@@ -321,15 +324,18 @@ class SicmikHub {
     return code;
   }
 
-  private addPlayer(room: Room, conn: Connection, name: string): Player {
-    const usedColors = new Set(Array.from(room.players.values(), (p) => p.color));
+  private addPlayer(room: Room, conn: Connection, name: string, avatar: unknown): Player {
+    const others = Array.from(room.players.values());
+    const usedColors = new Set(others.map((p) => p.color));
     let color = 0;
     while (usedColors.has(color)) color++;
+    const freeAvatars = SICMIK_AVATARS.filter((a) => !others.some((p) => p.avatar === a));
     const player: Player = {
       id: randomBytes(6).toString("hex"),
       token: randomBytes(16).toString("hex"),
       name,
       color,
+      avatar: isSicmikAvatar(avatar) ? avatar : freeAvatars[randomInt(freeAvatars.length)],
       ws: conn.ws,
       ready: false,
       score: 0,
@@ -369,7 +375,7 @@ class SicmikHub {
       finishReason: null,
     };
     this.rooms.set(room.code, room);
-    const host = this.addPlayer(room, conn, name);
+    const host = this.addPlayer(room, conn, name, msg.avatar);
     room.hostId = host.id;
     host.ready = true;
     this.broadcast(room);
@@ -385,7 +391,7 @@ class SicmikHub {
     if (room.phase !== "lobby") return this.error(conn.ws, "GAME_IN_PROGRESS");
     if (room.players.size >= SICMIK_MAX_PLAYERS) return this.error(conn.ws, "ROOM_FULL");
     this.detach(conn);
-    this.addPlayer(room, conn, name);
+    this.addPlayer(room, conn, name, msg.avatar);
     this.broadcast(room);
   }
 
@@ -530,7 +536,7 @@ class SicmikHub {
   private startRound(room: Room, number: number) {
     const people = new Map<string, SicmikPersonRef>();
     for (const p of Array.from(room.players.values())) {
-      people.set(p.id, { id: p.id, name: p.name, color: p.color });
+      people.set(p.id, { id: p.id, name: p.name, color: p.color, avatar: p.avatar });
     }
     room.round = {
       number,
@@ -668,6 +674,7 @@ class SicmikHub {
         id: p.id,
         name: p.name,
         color: p.color,
+        avatar: p.avatar,
         isHost: p.id === room.hostId,
         ready: p.id === room.hostId || p.ready,
         connected: p.ws !== null,
@@ -691,7 +698,7 @@ class SicmikHub {
   private roundView(room: Room, round: Round, viewerId: string): SicmikRoundView {
     const revealed = room.phase === "reveal";
     const person = (id: string): SicmikPersonRef =>
-      round.people.get(id) ?? { id, name: "Ayrılan oyuncu", color: 0 };
+      round.people.get(id) ?? { id, name: "Ayrılan oyuncu", color: 0, avatar: "👻" };
     const votes = Array.from(round.votes);
     const options = round.options?.map((o): SicmikOptionView => {
       const view: SicmikOptionView = { id: o.id, text: o.text, mine: o.authorIds.includes(viewerId) };

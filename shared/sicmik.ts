@@ -22,6 +22,17 @@ export const SICMIK_VOTE_SECONDS_OPTIONS = [10, 15, 20, 30] as const;
 
 export const SICMIK_MIXED_CATEGORY_ID = "karisik";
 
+/** Characters a player can pick; anything else gets a random free one from the server. */
+export const SICMIK_AVATARS = [
+  "🦊", "🐸", "🐼", "🐙", "🦄", "🐵", "🐷", "🐔",
+  "🦖", "🐢", "🦉", "🐝", "🐳", "🦀", "🐌", "🦥",
+  "👽", "🤖", "👻", "🤡", "🤠", "😈", "😎", "🤓",
+] as const;
+
+export function isSicmikAvatar(value: unknown): value is string {
+  return typeof value === "string" && (SICMIK_AVATARS as readonly string[]).includes(value);
+}
+
 export interface SicmikSettings {
   rounds: number;
   writeSeconds: number;
@@ -58,6 +69,7 @@ export interface SicmikPlayerView {
   name: string;
   /** Stable palette index (0–5) within the room. */
   color: number;
+  avatar: string;
   isHost: boolean;
   ready: boolean;
   connected: boolean;
@@ -71,6 +83,7 @@ export interface SicmikPersonRef {
   id: string;
   name: string;
   color: number;
+  avatar: string;
 }
 
 export interface SicmikOptionView {
@@ -112,8 +125,8 @@ export interface SicmikRoomState {
 }
 
 export type SicmikClientMessage =
-  | { type: "create"; name: string }
-  | { type: "join"; code: string; name: string }
+  | { type: "create"; name: string; avatar?: string }
+  | { type: "join"; code: string; name: string; avatar?: string }
   | { type: "resume"; code: string; playerId: string; token: string }
   | { type: "leave" }
   | { type: "update_settings"; settings: Partial<SicmikSettings> }

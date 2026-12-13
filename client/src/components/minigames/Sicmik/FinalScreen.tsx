@@ -62,8 +62,8 @@ export default function FinalScreen({ room, onBackToLobby }: FinalScreenProps) {
         <div className="sc-podium">
           {podium.map(({ player, rank }) => (
             <div key={player.id} className={`sc-podium__spot sc-podium__spot--${rank}`}>
-              {rank === 1 && <Crown className="sc-podium__crown" size={22} aria-hidden />}
-              <Avatar name={player.name} color={player.color} size={rank === 1 ? 56 : 44} />
+              {rank === 1 && <Crown className="sc-podium__crown" size={24} aria-hidden />}
+              <Avatar name={player.name} color={player.color} avatar={player.avatar} size={rank === 1 ? 60 : 46} />
               <span className="sc-podium__name">{player.name}</span>
               <span className="sc-podium__score">{player.score} puan</span>
               <span className="sc-podium__block">{rank}</span>
@@ -107,7 +107,7 @@ export default function FinalScreen({ room, onBackToLobby }: FinalScreenProps) {
                 <td>{rank}</td>
                 <td>
                   <span className="sc-table__who">
-                    <Avatar name={p.name} color={p.color} size={24} dim={!p.connected} />
+                    <Avatar name={p.name} color={p.color} avatar={p.avatar} size={26} dim={!p.connected} />
                     {p.name}
                   </span>
                 </td>

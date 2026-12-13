@@ -15,21 +15,34 @@ function initialOf(name: string) {
 export function Avatar({
   name,
   color,
+  avatar,
   size = 36,
   dim = false,
 }: {
   name: string;
   color: number;
+  avatar?: string;
   size?: number;
   dim?: boolean;
 }) {
   return (
     <span
-      className={`sc-avatar${dim ? " is-dim" : ""}`}
+      className={`sc-avatar${avatar ? " is-emoji" : ""}${dim ? " is-dim" : ""}`}
       style={{ "--c": playerColor(color), "--s": `${size}px` } as CSSProperties}
       aria-hidden
     >
-      {initialOf(name)}
+      {avatar ?? initialOf(name)}
+    </span>
+  );
+}
+
+export function Person({ person }: { person: SicmikPersonRef }) {
+  return (
+    <span className="sc-person" style={{ "--c": playerColor(person.color) } as CSSProperties}>
+      <span className="sc-person__face" aria-hidden>
+        {person.avatar}
+      </span>
+      {person.name}
     </span>
   );
 }
@@ -38,9 +51,7 @@ export function People({ people }: { people: SicmikPersonRef[] }) {
   return (
     <span className="sc-people">
       {people.map((p) => (
-        <span key={p.id} className="sc-person" style={{ "--c": playerColor(p.color) } as CSSProperties}>
-          {p.name}
-        </span>
+        <Person key={p.id} person={p} />
       ))}
     </span>
   );

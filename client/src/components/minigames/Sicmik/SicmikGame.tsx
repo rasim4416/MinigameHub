@@ -3,7 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ChevronLeft, LogOut, Wifi, WifiOff } from "lucide-react";
 import {
+  SICMIK_AVATARS,
   cleanRoomCode,
+  isSicmikAvatar,
   type SicmikClientMessage,
   type SicmikErrorCode,
   type SicmikPhase,
@@ -21,6 +23,7 @@ import "@fontsource/jetbrains-mono/800.css";
 import "./sicmik.css";
 
 const NAME_KEY = "sicmik.name";
+const AVATAR_KEY = "sicmik.avatar";
 /** Per tab, so several tabs can play as different people and a refresh rejoins the room. */
 const SESSION_KEY = "sicmik.session";
 
@@ -37,6 +40,14 @@ function readSession(): StoredSession | null {
   } catch {
     return null;
   }
+}
+
+function readAvatar(): string {
+  const saved = localStorage.getItem(AVATAR_KEY);
+  if (isSicmikAvatar(saved)) return saved;
+  const picked = SICMIK_AVATARS[Math.floor(Math.random() * SICMIK_AVATARS.length)];
+  localStorage.setItem(AVATAR_KEY, picked);
+  return picked;
 }
 
 function writeSession(session: StoredSession | null) {
@@ -64,6 +75,7 @@ const FAKE_REJECTIONS: SicmikErrorCode[] = ["ANSWER_TOO_CLOSE", "ANSWER_TAKEN", 
 export default function SicmikGame() {
   const navigate = useNavigate();
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? "");
+  const [avatar, setAvatar] = useState(readAvatar);
   const [session, setSession] = useState<StoredSession | null>(readSession);
   const [room, setRoom] = useState<SicmikRoomState | null>(null);
   const [busy, setBusy] = useState<"create" | "join" | null>(null);
@@ -155,14 +167,19 @@ export default function SicmikGame() {
     localStorage.setItem(NAME_KEY, value);
   };
 
+  const changeAvatar = (value: string) => {
+    setAvatar(value);
+    localStorage.setItem(AVATAR_KEY, value);
+  };
+
   const create = () => {
     setEntryError(null);
-    if (act({ type: "create", name })) setBusy("create");
+    if (act({ type: "create", name, avatar })) setBusy("create");
   };
 
   const join = (code: string) => {
     setEntryError(null);
-    if (act({ type: "join", code, name })) setBusy("join");
+    if (act({ type: "join", code, name, avatar })) setBusy("join");
   };
 
   const leave = () => {
@@ -236,6 +253,8 @@ export default function SicmikGame() {
       <EntryScreen
         name={name}
         onNameChange={changeName}
+        avatar={avatar}
+        onAvatarChange={changeAvatar}
         initialCode={initialCode}
         status={status}
         busy={busy}
