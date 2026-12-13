@@ -15,6 +15,7 @@ import {
   cleanText,
   isSicmikAvatar,
   lowercaseTr,
+  sicmikRevealMs,
   type SicmikCategoryInfo,
   type SicmikErrorCode,
   type SicmikFinishReason,
@@ -48,7 +49,6 @@ const LOBBY_GRACE_MS = 30_000;
 const GAME_GRACE_MS = 120_000;
 /** Answers auto-sent by the client as its visible timer hits zero still count. */
 const LATE_ANSWER_GRACE_MS = 600;
-const REVEAL_SECONDS = 12;
 const HEARTBEAT_MS = 20_000;
 const MAX_ROOMS = 500;
 
@@ -596,7 +596,14 @@ class SicmikHub {
       if (author) author.stats.fooledOthers++;
     }
     round.deltas = result.deltas;
-    this.setPhase(room, "reveal", REVEAL_SECONDS * this.msPerSecond, () => this.afterReveal(room));
+    const picked = new Set(round.votes.values());
+    const fooledOptions = (round.options ?? []).filter((o) => !o.correct && picked.has(o.id)).length;
+    this.setPhase(
+      room,
+      "reveal",
+      (sicmikRevealMs(fooledOptions) * this.msPerSecond) / 1000,
+      () => this.afterReveal(room),
+    );
   }
 
   private afterReveal(room: Room) {

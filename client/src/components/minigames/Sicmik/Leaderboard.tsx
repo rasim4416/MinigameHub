@@ -1,6 +1,7 @@
+import { useRef } from "react";
 import { Crown, Trophy } from "lucide-react";
 import type { SicmikPhase, SicmikPlayerView, SicmikRoomState } from "@shared/sicmik";
-import { Avatar, rankPlayers } from "./ui";
+import { Avatar, rankPlayers, useCountUp, useFlip } from "./ui";
 
 function statusOf(phase: SicmikPhase, p: SicmikPlayerView): { text: string; tone: string } | null {
   if (!p.connected) return { text: "Bağlantı koptu", tone: "off" };
@@ -9,21 +10,41 @@ function statusOf(phase: SicmikPhase, p: SicmikPlayerView): { text: string; tone
   return null;
 }
 
-export default function Leaderboard({ room }: { room: SicmikRoomState }) {
+function Score({ value }: { value: number }) {
+  return <span className="sc-board__score">{useCountUp(value)}</span>;
+}
+
+/**
+ * During the reveal, `credited` holds the points the show has handed out so
+ * far, so scores and places move with the show rather than all at once.
+ */
+export default function Leaderboard({
+  room,
+  credited,
+}: {
+  room: SicmikRoomState;
+  credited: Record<string, number> | null;
+}) {
   const deltas = room.phase === "reveal" ? room.round?.deltas ?? {} : null;
+  const shown = (p: SicmikPlayerView) =>
+    deltas && credited ? p.score - (deltas[p.id] ?? 0) + (credited[p.id] ?? 0) : p.score;
+  const ranked = rankPlayers(room.players.map((p) => ({ ...p, score: shown(p) })));
+  const listRef = useRef<HTMLOListElement>(null);
+  useFlip(listRef, ranked.map((r) => r.player.id).join(","));
 
   return (
     <aside className="sc-board" aria-label="Canlı skor">
       <div className="sc-board__head">
         <Trophy size={14} aria-hidden /> Canlı skor
       </div>
-      <ol className="sc-board__list">
-        {rankPlayers(room.players).map(({ player: p, rank }) => {
+      <ol ref={listRef} className="sc-board__list">
+        {ranked.map(({ player: p, rank }) => {
           const status = statusOf(room.phase, p);
-          const delta = deltas?.[p.id] ?? 0;
+          const gained = deltas ? credited?.[p.id] ?? 0 : 0;
           return (
             <li
               key={p.id}
+              data-flip={p.id}
               className={`sc-board__row${p.id === room.youId ? " is-me" : ""}${p.connected ? "" : " is-offline"}`}
             >
               <span className={`sc-board__rank sc-rank-${rank}`}>{rank}</span>
@@ -35,8 +56,12 @@ export default function Leaderboard({ room }: { room: SicmikRoomState }) {
                 </span>
                 {status && <span className={`sc-board__status is-${status.tone}`}>{status.text}</span>}
               </span>
-              {delta > 0 && <span className="sc-board__delta">+{delta}</span>}
-              <span className="sc-board__score">{p.score}</span>
+              {gained > 0 && (
+                <span key={gained} className="sc-board__delta">
+                  +{gained}
+                </span>
+              )}
+              <Score value={p.score} />
             </li>
           );
         })}

@@ -9,11 +9,20 @@ import {
   SICMIK_MAX_PLAYERS,
   SICMIK_MAX_ROUNDS,
   SICMIK_MIN_ROUNDS,
+  SICMIK_REVEAL_TIMING,
   SICMIK_WS_PATH,
   isSicmikAvatar,
+  sicmikRevealMs,
+  type SicmikOptionView,
   type SicmikRoomState,
   type SicmikServerMessage,
 } from "../shared/sicmik.ts";
+import {
+  BEAT_CUES,
+  creditedPoints,
+  revealStageAt,
+  revealTimeline,
+} from "../client/src/components/minigames/Sicmik/reveal.ts";
 import {
   answerTokens,
   applySettingsPatch,
@@ -136,6 +145,43 @@ const makeId = () => `o${++nextId}`;
 
   const twice = scoreRound(options, new Map([["p2", "f1"], ["p3", "f1"]]));
   assert.deepEqual(twice.deltas, { p1: 4 }, "2 points per fooled player");
+}
+
+{
+  // The reveal show hands out exactly the round's points, one beat at a time.
+  const person = (id: string) => ({ id, name: id, color: 0, avatar: "🦊" });
+  const options: RoundOption[] = [
+    { id: "t", text: "mustafa kemal atatürk", correct: true, authorIds: [] },
+    { id: "f1", text: "tayyip", correct: false, authorIds: ["p1"] },
+    { id: "f2", text: "angela merkel", correct: false, authorIds: ["p2"] },
+    { id: "f3", text: "ismet inönü", correct: false, authorIds: ["p3"] },
+  ];
+  const votes = new Map([["p1", "t"], ["p2", "f1"], ["p3", "f1"], ["p4", "f2"]]);
+  const views: SicmikOptionView[] = options.map((o) => ({
+    id: o.id,
+    text: o.text,
+    mine: false,
+    correct: o.correct,
+    authors: o.authorIds.map(person),
+    voters: Array.from(votes)
+      .filter(([, optionId]) => optionId === o.id)
+      .map(([voterId]) => person(voterId)),
+  }));
+  const show = revealTimeline(views);
+  assert.deepEqual(show.beats.map((b) => b.option.id), ["f2", "f1", "t"], "fewest victims first, the truth last");
+  assert.equal(show.summaryAt + SICMIK_REVEAL_TIMING.summary, sicmikRevealMs(2), "the show fills the reveal phase");
+  const firstCredit = show.beats[0].start + BEAT_CUES.credit;
+  assert.deepEqual(creditedPoints(show, firstCredit - 1), {});
+  assert.deepEqual(creditedPoints(show, firstCredit), { p2: 2 });
+  assert.deepEqual(creditedPoints(show, show.summaryAt), scoreRound(options, votes).deltas);
+  assert.deepEqual(revealStageAt(show, 0), { kind: "intro" });
+  assert.deepEqual(revealStageAt(show, show.beats[1].start + 5), { kind: "beat", index: 1, elapsed: 5 });
+  assert.deepEqual(revealStageAt(show, show.restAt), { kind: "rest" });
+  assert.deepEqual(revealStageAt(show, show.summaryAt), { kind: "summary" });
+
+  const nobodyWrote = revealTimeline([views[0]]);
+  assert.equal(nobodyWrote.beats.length, 1);
+  assert.equal(nobodyWrote.summaryAt + SICMIK_REVEAL_TIMING.summary, sicmikRevealMs(0));
 }
 
 {
@@ -413,6 +459,7 @@ const tayyip = reveal.round!.options!.find((o) => o.text === "tayyip")!;
 assert.deepEqual(tayyip.authors!.map((p) => p.name), ["Ayşe"]);
 assert.deepEqual(tayyip.voters!.map((p) => p.name), ["Cem"]);
 assert.deepEqual([tayyip.authors![0].avatar, tayyip.voters![0].avatar], ["🦊", cemAvatar]);
+assert.equal(reveal.timer!.totalMs, (sicmikRevealMs(1) * 20) / 1000, "the reveal lasts as long as its show");
 assert.equal(reveal.round!.options!.find((o) => o.correct)!.voters!.length, 2);
 assert.equal(byName(reveal, "Cem").stats.gotFooled, 1);
 assert.equal(byName(reveal, "Ayşe").stats.fooledOthers, 1);
@@ -453,6 +500,7 @@ await cem.expectError("SESSION_REPLACED");
 await cem2.waitState(inPhase("writing", 3), "Cem in the new tab");
 const reveal3 = await ayse.waitState(inPhase("reveal", 3), "writing timed out", 3000);
 assert.equal(reveal3.round!.options!.length, 1, "only the truth is left");
+assert.equal(reveal3.timer!.totalMs, (sicmikRevealMs(0) * 20) / 1000);
 assert.ok(
   !ayse.messages.some((m) => m.type === "state" && inPhase("voting", 3)(m.state)),
   "without fakes there is nothing to vote on",
