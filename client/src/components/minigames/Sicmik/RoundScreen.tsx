@@ -118,9 +118,13 @@ export default function RoundScreen({
   const round = room.round;
   if (!round) return null;
   const category = room.categories.find((c) => c.id === round.categoryId);
+  const mustAct =
+    (room.phase === "writing" && round.yourFake === null) ||
+    (room.phase === "voting" && round.yourVote === null && (round.options ?? []).some((o) => !o.mine));
+  const urgent = mustAct && countdown !== null && countdown.seconds <= 5;
 
   return (
-    <div className="sc-screen sc-round">
+    <div className={`sc-screen sc-round${urgent ? " is-urgent" : ""}`}>
       <section className="sc-round__main">
         <div className="sc-round__bar">
           <span className="sc-round__num">
@@ -134,8 +138,10 @@ export default function RoundScreen({
           <TimerBar countdown={countdown} />
         </div>
 
-        <div className="sc-question">
-          <span className="sc-question__eyebrow">{PHASE_TITLES[room.phase]}</span>
+        <div key={round.number} className="sc-question" data-round={round.number}>
+          <span key={room.phase} className="sc-question__eyebrow">
+            {PHASE_TITLES[room.phase]}
+          </span>
           <p className="sc-question__text">{round.prompt}</p>
         </div>
 

@@ -186,7 +186,7 @@ export default function LobbyScreen({ room, onSettings, onReady, onStart }: Lobb
                       )}
                     </span>
                   </span>
-                  <span className={`sc-ready${p.ready ? " is-on" : ""}`}>
+                  <span key={String(p.ready)} className={`sc-ready${p.ready ? " is-on" : ""}`}>
                     {p.ready ? (
                       <>
                         <Check size={13} /> Hazır
@@ -273,7 +273,7 @@ export default function LobbyScreen({ room, onSettings, onReady, onStart }: Lobb
             <>
               <button
                 type="button"
-                className="sc-btn sc-btn--primary sc-btn--big"
+                className={`sc-btn sc-btn--primary sc-btn--big${canStart ? " is-go" : ""}`}
                 disabled={!canStart}
                 onClick={onStart}
               >
