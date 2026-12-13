@@ -135,10 +135,17 @@ export function useFlip(list: RefObject<HTMLElement>, order: string) {
       const dx = was.x - now.x;
       const dy = was.y - now.y;
       if (dx === 0 && dy === 0) continue;
-      node.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], {
-        duration: 520,
-        easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      const slide = node.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], {
+        duration: 650,
+        easing: "cubic-bezier(0.4, 0, 0.2, 1)",
       });
+      // A row that climbs passes over the rows it overtakes.
+      if (dy > 0 || (dy === 0 && dx > 0)) {
+        node.style.zIndex = "1";
+        slide.onfinish = slide.oncancel = () => {
+          node.style.zIndex = "";
+        };
+      }
     }
     last.current = { order, at };
   });
