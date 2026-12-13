@@ -210,6 +210,17 @@
   color: #fecdd3;
   animation: sc-fade 0.2s ease-out both;
 }
+.sc-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  background: rgba(20, 83, 45, 0.3);
+  font-size: 13px;
+  font-weight: 700;
+  color: #bbf7d0;
+  animation: sc-fade 0.2s ease-out both;
+}
 .sc-status { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 12.5px; font-weight: 700; color: var(--sc-warn); }
 .sc-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: sc-blink 1s ease-in-out infinite; }
 .sc-banner {
@@ -250,7 +261,13 @@
   box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.18);
   animation: sc-shake 0.35s ease-in-out;
 }
+.sc-input.is-found {
+  border-color: rgba(74, 222, 128, 0.7);
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18);
+}
 .sc-input:disabled { opacity: 0.6; }
+.sc-input--lower { text-transform: lowercase; }
+.sc-input--lower::placeholder { text-transform: none; }
 .sc-input--code {
   margin-top: 0;
   font: 800 20px var(--sc-mono);
@@ -753,13 +770,11 @@ button.sc-option:hover:not(:disabled) {
   box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.25), 0 10px 26px rgba(22, 163, 74, 0.18);
 }
 .sc-option.is-correct .sc-option__letter { background: linear-gradient(135deg, #4ade80, #16a34a); color: #052e16; }
-.sc-option.is-house .sc-option__letter { background: rgba(120, 83, 9, 0.6); }
 .sc-option__points { flex-shrink: 0; align-self: center; font: 800 16px var(--sc-mono); color: #fde68a; }
 .sc-option.is-correct .sc-option__points { color: #86efac; }
 
 .sc-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; }
 .sc-badge--truth { background: #4ade80; color: #052e16; }
-.sc-badge--house { background: rgba(120, 83, 9, 0.45); color: #fde68a; }
 
 .sc-verdict {
   display: flex;
@@ -995,6 +1010,7 @@ button.sc-option:hover:not(:disabled) {
   .sc-options { grid-template-columns: minmax(0, 1fr); }
   .sc-code { flex-direction: column; align-items: flex-start; }
   .sc-write__row { flex-direction: column; }
+  .sc-write__row .sc-input { flex: none; }
   .sc-write__row .sc-btn { height: 46px; }
   .sc-board__row { gap: 6px; }
   .sc-board__rank { display: none; }

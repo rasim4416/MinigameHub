@@ -5,6 +5,7 @@ import { ChevronLeft, LogOut, Wifi, WifiOff } from "lucide-react";
 import {
   cleanRoomCode,
   type SicmikClientMessage,
+  type SicmikErrorCode,
   type SicmikPhase,
   type SicmikRoomState,
   type SicmikServerMessage,
@@ -13,7 +14,7 @@ import {
 import { useSicmikSocket } from "./useSicmikSocket";
 import EntryScreen from "./EntryScreen";
 import LobbyScreen from "./LobbyScreen";
-import RoundScreen from "./RoundScreen";
+import RoundScreen, { type FakeRejection } from "./RoundScreen";
 import FinalScreen from "./FinalScreen";
 import "@fontsource/jetbrains-mono/700.css";
 import "@fontsource/jetbrains-mono/800.css";
@@ -57,6 +58,9 @@ const PHASE_LABELS: Record<SicmikPhase, string> = {
 
 const MID_ROUND: SicmikPhase[] = ["writing", "voting", "reveal"];
 
+/** Shown under the answer box instead of as a toast. */
+const FAKE_REJECTIONS: SicmikErrorCode[] = ["ANSWER_TOO_CLOSE", "ANSWER_TAKEN", "EMPTY_ANSWER"];
+
 export default function SicmikGame() {
   const navigate = useNavigate();
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? "");
@@ -64,7 +68,7 @@ export default function SicmikGame() {
   const [room, setRoom] = useState<SicmikRoomState | null>(null);
   const [busy, setBusy] = useState<"create" | "join" | null>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
-  const [fakeError, setFakeError] = useState<string | null>(null);
+  const [fakeError, setFakeError] = useState<FakeRejection | null>(null);
   const [replaced, setReplaced] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const initialCode = useMemo(
@@ -111,8 +115,8 @@ export default function SicmikGame() {
           setEntryError(msg.message);
         } else if (msg.code === "SESSION_REPLACED") {
           setReplaced(true);
-        } else if (msg.code === "ANSWER_TOO_CLOSE" || msg.code === "EMPTY_ANSWER") {
-          setFakeError(msg.message);
+        } else if (FAKE_REJECTIONS.includes(msg.code)) {
+          setFakeError({ code: msg.code, message: msg.message });
         } else if (!roomRef.current) {
           setEntryError(msg.message);
         } else {

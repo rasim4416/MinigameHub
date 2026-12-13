@@ -12,6 +12,7 @@ import {
   SICMIK_WS_PATH,
   cleanRoomCode,
   cleanText,
+  lowercaseTr,
   type SicmikCategoryInfo,
   type SicmikErrorCode,
   type SicmikFinishReason,
@@ -27,6 +28,7 @@ import {
 import {
   applySettingsPatch,
   buildOptions,
+  isSameAnswer,
   isTooCloseToTruth,
   pickQuestions,
   scoreRound,
@@ -59,7 +61,8 @@ const ERROR_MESSAGES: Record<SicmikErrorCode, string> = {
   NOT_ENOUGH_PLAYERS: `Başlamak için en az ${SICMIK_MIN_PLAYERS} oyuncu gerekli.`,
   PLAYERS_NOT_READY: "Herkes hazır olmadan oyun başlatılamaz.",
   NO_QUESTIONS: "Bu kategoride henüz soru yok.",
-  ANSWER_TOO_CLOSE: "Bu cevap gerçeğe fazla yakın! Başka bir sahte cevap yaz.",
+  ANSWER_TOO_CLOSE: "Cevabı buldun ;) Başka bir cevapla diğerlerini sıçırt",
+  ANSWER_TAKEN: "Bunu yazamazsın",
   EMPTY_ANSWER: "Boş cevap gönderilemez.",
   OWN_ANSWER: "Kendi cevabını seçemezsin.",
   INVALID: "Geçersiz istek.",
@@ -553,9 +556,8 @@ class SicmikHub {
     round.options = buildOptions({
       answer: round.question.answer,
       fakes: Array.from(round.fakes, ([playerId, text]) => ({ playerId, text })),
-      decoys: round.question.decoys,
-      targetCount: room.players.size + 1,
     });
+    if (round.fakes.size === 0) return this.reveal(room, round);
     this.setPhase(
       room,
       "voting",
@@ -567,8 +569,12 @@ class SicmikHub {
 
   private endVoting(room: Room) {
     const round = room.round;
-    if (!this.isLive(room) || room.phase !== "voting" || !round?.options) return;
-    const result = scoreRound(round.options, round.votes);
+    if (!this.isLive(room) || room.phase !== "voting" || !round) return;
+    this.reveal(room, round);
+  }
+
+  private reveal(room: Room, round: Round) {
+    const result = scoreRound(round.options ?? [], round.votes);
     for (const [playerId, delta] of Object.entries(result.deltas)) {
       const player = room.players.get(playerId);
       if (player) player.score += delta;
@@ -623,10 +629,14 @@ class SicmikHub {
   private handleFake(room: Room, player: Player, msg: Message) {
     const round = room.round;
     if (room.phase !== "writing" || !round || round.fakes.has(player.id)) return;
-    const text = cleanText(msg.text, SICMIK_FAKE_MAX_LENGTH);
-    if (!text) return this.error(player.ws!, "EMPTY_ANSWER");
+    const ws = player.ws!;
+    const text = lowercaseTr(cleanText(msg.text, SICMIK_FAKE_MAX_LENGTH));
+    if (!text) return this.error(ws, "EMPTY_ANSWER");
     const truths = [round.question.answer, ...(round.question.alternatives ?? [])];
-    if (isTooCloseToTruth(text, truths)) return this.error(player.ws!, "ANSWER_TOO_CLOSE");
+    if (isTooCloseToTruth(text, truths)) return this.error(ws, "ANSWER_TOO_CLOSE");
+    if (Array.from(round.fakes.values()).some((other) => isSameAnswer(text, other))) {
+      return this.error(ws, "ANSWER_TAKEN");
+    }
     round.fakes.set(player.id, text);
     if (!this.checkProgress(room)) this.broadcast(room);
   }
@@ -689,7 +699,6 @@ class SicmikHub {
       return {
         ...view,
         correct: o.correct,
-        house: o.house,
         authors: o.authorIds.map(person),
         voters: votes.filter(([, optionId]) => optionId === o.id).map(([id]) => person(id)),
       };
@@ -702,7 +711,7 @@ class SicmikHub {
       yourFake: round.fakes.get(viewerId) ?? null,
       yourVote: round.votes.get(viewerId) ?? null,
       options: options ?? null,
-      answer: revealed ? round.question.answer : null,
+      answer: revealed ? lowercaseTr(round.question.answer) : null,
       deltas: revealed ? { ...(round.deltas ?? {}) } : null,
     };
   }
