@@ -23,7 +23,7 @@ import {
   type RoundOption,
 } from "../server/sicmik/game.ts";
 import { setupSicmik } from "../server/sicmik/index.ts";
-import type { SicmikQuestion } from "../server/sicmik/questions.ts";
+import { SICMIK_CATEGORIES, SICMIK_QUESTIONS, type SicmikQuestion } from "../server/sicmik/questions/index.ts";
 
 // ─── Rules ───────────────────────────────────────────────────────────────────
 
@@ -168,6 +168,27 @@ const makeId = () => `o${++nextId}`;
   assert.equal(applySettingsPatch(s, { rounds: SICMIK_MIN_ROUNDS }, ids).rounds, 3);
   for (const rounds of [2, 21, 12.5, "12", null]) {
     assert.equal(applySettingsPatch(s, { rounds }, ids).rounds, 7, `rounds ${rounds} is rejected`);
+  }
+}
+
+{
+  assert.deepEqual(
+    SICMIK_CATEGORIES.map((c) => [c.id, SICMIK_QUESTIONS.filter((q) => q.category === c.id).length]),
+    [["genel", 120], ["cografya", 130], ["spor", 117], ["tip", 120]],
+  );
+  const ids = new Set<string>();
+  for (const q of SICMIK_QUESTIONS) {
+    assert.ok(!ids.has(q.id), `duplicate question id ${q.id}`);
+    ids.add(q.id);
+    assert.ok(q.prompt.trim() && q.answer.trim(), `${q.id}: empty prompt or answer`);
+    assert.ok((q.alternatives ?? []).every((a) => a.trim()), `${q.id}: empty alternative`);
+    // Turkish lowercasing turns these into "ı": "VIII" → "vııı", "PIGA" → "pıga".
+    assert.ok(
+      !/(?<![\p{L}\p{N}])[\p{Lu}\p{N}]*I[\p{Lu}\p{N}]*(?![\p{L}\p{N}])/u.test(q.answer),
+      `${q.id}: write "${q.answer}" in lowercase`,
+    );
+    const prompt = answerTokens(q.prompt).join(" ");
+    assert.ok(!` ${prompt} `.includes(` ${answerTokens(q.answer).join(" ")} `), `${q.id}: the prompt gives the answer away`);
   }
 }
 
