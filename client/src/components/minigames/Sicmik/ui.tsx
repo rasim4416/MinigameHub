@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import { toast } from "sonner";
 import type { SicmikPersonRef, SicmikPlayerView, SicmikRoomState } from "@shared/sicmik";
 
@@ -15,21 +23,34 @@ function initialOf(name: string) {
 export function Avatar({
   name,
   color,
+  avatar,
   size = 36,
   dim = false,
 }: {
   name: string;
   color: number;
+  avatar?: string;
   size?: number;
   dim?: boolean;
 }) {
   return (
     <span
-      className={`sc-avatar${dim ? " is-dim" : ""}`}
+      className={`sc-avatar${avatar ? " is-emoji" : ""}${dim ? " is-dim" : ""}`}
       style={{ "--c": playerColor(color), "--s": `${size}px` } as CSSProperties}
       aria-hidden
     >
-      {initialOf(name)}
+      {avatar ?? initialOf(name)}
+    </span>
+  );
+}
+
+export function Person({ person }: { person: SicmikPersonRef }) {
+  return (
+    <span className="sc-person" style={{ "--c": playerColor(person.color) } as CSSProperties}>
+      <span className="sc-person__face" aria-hidden>
+        {person.avatar}
+      </span>
+      {person.name}
     </span>
   );
 }
@@ -38,16 +59,102 @@ export function People({ people }: { people: SicmikPersonRef[] }) {
   return (
     <span className="sc-people">
       {people.map((p) => (
-        <span key={p.id} className="sc-person" style={{ "--c": playerColor(p.color) } as CSSProperties}>
-          {p.name}
-        </span>
+        <Person key={p.id} person={p} />
       ))}
     </span>
   );
 }
 
+export function usePrefersReducedMotion(): boolean {
+  const query = "(prefers-reduced-motion: reduce)";
+  const [reduced, setReduced] = useState(() => window.matchMedia?.(query).matches ?? false);
+  useEffect(() => {
+    const media = window.matchMedia?.(query);
+    if (!media) return;
+    const update = () => setReduced(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return reduced;
+}
+
+/** Rolls a number up to its new value; drops (a new game) jump straight there. */
+export function useCountUp(
+  value: number,
+  { from = value, durationMs = 700, delayMs = 0 }: { from?: number; durationMs?: number; delayMs?: number } = {},
+): number {
+  const reduced = usePrefersReducedMotion();
+  const [shown, setShown] = useState(reduced ? value : from);
+  const shownRef = useRef(shown);
+
+  useEffect(() => {
+    const start = shownRef.current;
+    if (reduced || value <= start) {
+      shownRef.current = value;
+      setShown(value);
+      return;
+    }
+    const begin = performance.now() + delayMs;
+    let frame = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - begin) / durationMs));
+      const next = Math.round(start + (value - start) * (1 - (1 - t) ** 3));
+      shownRef.current = next;
+      setShown(next);
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value, durationMs, delayMs, reduced]);
+
+  return shown;
+}
+
+/**
+ * Slides the children of `list` (each tagged with data-flip) from where they
+ * were to where they are whenever `order` changes. The list must be the
+ * children's offsetParent.
+ */
+export function useFlip(list: RefObject<HTMLElement>, order: string) {
+  const last = useRef<{ order: string; at: Map<string, { x: number; y: number }> } | null>(null);
+  const reduced = usePrefersReducedMotion();
+
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const prev = last.current;
+    const reordered = prev !== null && prev.order !== order && !reduced;
+    const at = new Map<string, { x: number; y: number }>();
+    for (const node of Array.from(el.children) as HTMLElement[]) {
+      const key = node.dataset.flip;
+      if (!key) continue;
+      const now = { x: node.offsetLeft, y: node.offsetTop };
+      at.set(key, now);
+      const was = reordered ? prev?.at.get(key) : undefined;
+      if (!was || typeof node.animate !== "function") continue;
+      const dx = was.x - now.x;
+      const dy = was.y - now.y;
+      if (dx === 0 && dy === 0) continue;
+      const slide = node.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }], {
+        duration: 650,
+        easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+      });
+      // A row that climbs passes over the rows it overtakes.
+      if (dy > 0 || (dy === 0 && dx > 0)) {
+        node.style.zIndex = "1";
+        slide.onfinish = slide.oncancel = () => {
+          node.style.zIndex = "";
+        };
+      }
+    }
+    last.current = { order, at };
+  });
+}
+
 export interface Countdown {
   remainingMs: number;
+  /** Time since the phase started. */
+  elapsedMs: number;
   seconds: number;
   fraction: number;
 }
@@ -68,6 +175,7 @@ export function useCountdown(timer: SicmikRoomState["timer"]): Countdown | null 
   const remainingMs = Math.max(0, deadline - now);
   return {
     remainingMs,
+    elapsedMs: Math.max(0, timer.totalMs - remainingMs),
     seconds: Math.ceil(remainingMs / 1000),
     fraction: timer.totalMs > 0 ? remainingMs / timer.totalMs : 0,
   };

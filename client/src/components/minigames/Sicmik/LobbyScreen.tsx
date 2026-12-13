@@ -167,7 +167,7 @@ export default function LobbyScreen({ room, onSettings, onReady, onStart }: Lobb
                   key={p.id}
                   className={`sc-seat${isMe ? " is-me" : ""}${p.connected ? "" : " is-offline"}`}
                 >
-                  <Avatar name={p.name} color={p.color} dim={!p.connected} />
+                  <Avatar name={p.name} color={p.color} avatar={p.avatar} size={40} dim={!p.connected} />
                   <span className="sc-seat__body">
                     <span className="sc-seat__name">
                       {p.name}
@@ -186,7 +186,7 @@ export default function LobbyScreen({ room, onSettings, onReady, onStart }: Lobb
                       )}
                     </span>
                   </span>
-                  <span className={`sc-ready${p.ready ? " is-on" : ""}`}>
+                  <span key={String(p.ready)} className={`sc-ready${p.ready ? " is-on" : ""}`}>
                     {p.ready ? (
                       <>
                         <Check size={13} /> Hazır
@@ -273,7 +273,7 @@ export default function LobbyScreen({ room, onSettings, onReady, onStart }: Lobb
             <>
               <button
                 type="button"
-                className="sc-btn sc-btn--primary sc-btn--big"
+                className={`sc-btn sc-btn--primary sc-btn--big${canStart ? " is-go" : ""}`}
                 disabled={!canStart}
                 onClick={onStart}
               >

@@ -1,6 +1,8 @@
+import { useState, type CSSProperties } from "react";
 import { Crown, RotateCcw } from "lucide-react";
 import type { SicmikPlayerStats, SicmikPlayerView, SicmikRoomState } from "@shared/sicmik";
-import { Avatar, rankPlayers } from "./ui";
+import { ConfettiBurst } from "./effects";
+import { Avatar, rankPlayers, useCountUp, usePrefersReducedMotion } from "./ui";
 
 interface FinalScreenProps {
   room: SicmikRoomState;
@@ -25,6 +27,13 @@ function awardWinners(players: SicmikPlayerView[], stat: keyof SicmikPlayerStats
 
 /** Podium columns left to right: 2nd, 1st, 3rd. */
 const PODIUM_ORDER = [1, 0, 2];
+/** Blocks rise third place first, so the winner lands last. */
+const PODIUM_DELAY_MS: Record<number, number> = { 3: 150, 2: 450, 1: 750 };
+
+function PodiumScore({ value, delayMs }: { value: number; delayMs: number }) {
+  const shown = useCountUp(value, { from: 0, durationMs: 900, delayMs });
+  return <span className="sc-podium__score">{shown} puan</span>;
+}
 
 export default function FinalScreen({ room, onBackToLobby }: FinalScreenProps) {
   const ranked = rankPlayers(room.players);
@@ -35,9 +44,12 @@ export default function FinalScreen({ room, onBackToLobby }: FinalScreenProps) {
   const awards = AWARDS.map((a) => ({ ...a, result: awardWinners(room.players, a.stat) })).filter(
     (a) => a.result,
   );
+  const reduced = usePrefersReducedMotion();
+  const [party, setParty] = useState(true);
 
   return (
     <div className="sc-screen sc-final">
+      {party && !reduced && <ConfettiBurst pieces={260} onDone={() => setParty(false)} />}
       {forfeit && (
         <p className="sc-banner" role="status">
           Diğer oyuncular ayrıldığı için oyun erken bitti.
@@ -60,21 +72,28 @@ export default function FinalScreen({ room, onBackToLobby }: FinalScreenProps) {
 
       <div className={`sc-final__top${awards.length > 0 ? " has-awards" : ""}`}>
         <div className="sc-podium">
-          {podium.map(({ player, rank }) => (
-            <div key={player.id} className={`sc-podium__spot sc-podium__spot--${rank}`}>
-              {rank === 1 && <Crown className="sc-podium__crown" size={22} aria-hidden />}
-              <Avatar name={player.name} color={player.color} size={rank === 1 ? 56 : 44} />
-              <span className="sc-podium__name">{player.name}</span>
-              <span className="sc-podium__score">{player.score} puan</span>
-              <span className="sc-podium__block">{rank}</span>
-            </div>
-          ))}
+          {podium.map(({ player, rank }) => {
+            const delayMs = PODIUM_DELAY_MS[rank] ?? 0;
+            return (
+              <div
+                key={player.id}
+                className={`sc-podium__spot sc-podium__spot--${rank}`}
+                style={{ "--d": `${delayMs}ms` } as CSSProperties}
+              >
+                {rank === 1 && <Crown className="sc-podium__crown" size={24} aria-hidden />}
+                <Avatar name={player.name} color={player.color} avatar={player.avatar} size={rank === 1 ? 60 : 46} />
+                <span className="sc-podium__name">{player.name}</span>
+                <PodiumScore value={player.score} delayMs={delayMs + 300} />
+                <span className="sc-podium__block">{rank}</span>
+              </div>
+            );
+          })}
         </div>
 
         {awards.length > 0 && (
           <div className="sc-awards">
-            {awards.map((a) => (
-              <div key={a.stat} className="sc-card sc-award">
+            {awards.map((a, i) => (
+              <div key={a.stat} className="sc-card sc-award" style={{ "--i": i } as CSSProperties}>
                 <span className="sc-award__emoji" aria-hidden>
                   {a.emoji}
                 </span>
@@ -102,12 +121,12 @@ export default function FinalScreen({ room, onBackToLobby }: FinalScreenProps) {
             </tr>
           </thead>
           <tbody>
-            {ranked.map(({ player: p, rank }) => (
-              <tr key={p.id} className={p.id === room.youId ? "is-me" : ""}>
+            {ranked.map(({ player: p, rank }, i) => (
+              <tr key={p.id} className={p.id === room.youId ? "is-me" : ""} style={{ "--i": i } as CSSProperties}>
                 <td>{rank}</td>
                 <td>
                   <span className="sc-table__who">
-                    <Avatar name={p.name} color={p.color} size={24} dim={!p.connected} />
+                    <Avatar name={p.name} color={p.color} avatar={p.avatar} size={26} dim={!p.connected} />
                     {p.name}
                   </span>
                 </td>

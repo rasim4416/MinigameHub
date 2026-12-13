@@ -1,6 +1,7 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { DoorOpen, Drama, Globe2, LogIn, PenLine, Search, Trophy, Users } from "lucide-react";
 import {
+  SICMIK_AVATARS,
   SICMIK_CODE_LENGTH,
   SICMIK_MAX_PLAYERS,
   SICMIK_MIN_PLAYERS,
@@ -13,6 +14,8 @@ import type { SocketStatus } from "./useSicmikSocket";
 interface EntryScreenProps {
   name: string;
   onNameChange: (name: string) => void;
+  avatar: string;
+  onAvatarChange: (avatar: string) => void;
   initialCode: string;
   status: SocketStatus;
   busy: "create" | "join" | null;
@@ -21,9 +24,13 @@ interface EntryScreenProps {
   onJoin: (code: string) => void;
 }
 
+const ARROW_STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
 export default function EntryScreen({
   name,
   onNameChange,
+  avatar,
+  onAvatarChange,
   initialCode,
   status,
   busy,
@@ -51,6 +58,16 @@ export default function EntryScreen({
   const join = (event: FormEvent) => {
     event.preventDefault();
     if (requireName() && code.length === SICMIK_CODE_LENGTH) onJoin(code);
+  };
+
+  const moveAvatar = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = ARROW_STEPS[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const all: readonly string[] = SICMIK_AVATARS;
+    const next = all[(all.indexOf(avatar) + step + all.length) % all.length];
+    onAvatarChange(next);
+    event.currentTarget.querySelector<HTMLElement>(`[data-avatar="${next}"]`)?.focus();
   };
 
   return (
@@ -100,26 +117,56 @@ export default function EntryScreen({
           <label htmlFor="sc-name" className="sc-label">
             Kullanıcı adın
           </label>
-          <input
-            id="sc-name"
-            ref={nameRef}
-            className={`sc-input${showNameError ? " is-invalid" : ""}`}
-            value={name}
-            maxLength={SICMIK_NAME_MAX_LENGTH}
-            placeholder="Takma adını yaz"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={showNameError}
-            onChange={(e) => {
-              onNameChange(e.target.value);
-              setNameMissing(false);
-            }}
-          />
+          <div className="sc-identity">
+            <span key={avatar} className="sc-identity__face" aria-hidden>
+              {avatar}
+            </span>
+            <input
+              id="sc-name"
+              ref={nameRef}
+              className={`sc-input${showNameError ? " is-invalid" : ""}`}
+              value={name}
+              maxLength={SICMIK_NAME_MAX_LENGTH}
+              placeholder="Takma adını yaz"
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={showNameError}
+              onChange={(e) => {
+                onNameChange(e.target.value);
+                setNameMissing(false);
+              }}
+            />
+          </div>
           <p className={`sc-hint${showNameError ? " sc-hint--error" : ""}`}>
             {showNameError
               ? "Lobiye girmeden önce bir kullanıcı adı seçmelisin."
               : "Sadece bu oyun için geçici bir isim."}
           </p>
+          <span id="sc-avatar-label" className="sc-label sc-avatars__label">
+            Karakterin
+          </span>
+          <div
+            className="sc-avatars"
+            role="radiogroup"
+            aria-labelledby="sc-avatar-label"
+            onKeyDown={moveAvatar}
+          >
+            {SICMIK_AVATARS.map((a) => (
+              <button
+                key={a}
+                type="button"
+                role="radio"
+                aria-checked={a === avatar}
+                aria-label={a}
+                tabIndex={a === avatar ? 0 : -1}
+                data-avatar={a}
+                className={`sc-avatars__pick${a === avatar ? " is-on" : ""}`}
+                onClick={() => onAvatarChange(a)}
+              >
+                {a}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="sc-entry__actions">
