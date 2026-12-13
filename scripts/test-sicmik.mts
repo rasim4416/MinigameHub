@@ -6,133 +6,189 @@ import { WebSocket } from "ws";
 import {
   SICMIK_DEFAULT_SETTINGS,
   SICMIK_MAX_PLAYERS,
+  SICMIK_MAX_ROUNDS,
+  SICMIK_MIN_ROUNDS,
   SICMIK_WS_PATH,
   type SicmikRoomState,
   type SicmikServerMessage,
 } from "../shared/sicmik.ts";
 import {
+  answerTokens,
   applySettingsPatch,
   buildOptions,
+  isSameAnswer,
   isTooCloseToTruth,
-  normalizeAnswer,
   pickQuestions,
   scoreRound,
   type RoundOption,
 } from "../server/sicmik/game.ts";
 import { setupSicmik } from "../server/sicmik/index.ts";
-import { SICMIK_CATEGORIES, SICMIK_QUESTIONS, type SicmikQuestion } from "../server/sicmik/questions.ts";
+import { SICMIK_CATEGORIES, SICMIK_QUESTIONS, type SicmikQuestion } from "../server/sicmik/questions/index.ts";
 
 // ─── Rules ───────────────────────────────────────────────────────────────────
 
-assert.equal(normalizeAnswer("  Atatürk!! "), "ataturk");
-assert.equal(normalizeAnswer("İSMET İNÖNÜ"), "ismet inonu");
-assert.equal(normalizeAnswer("ISPARTA"), "isparta");
-assert.equal(normalizeAnswer("H₂O"), "h2o");
-assert.equal(normalizeAnswer("Mustafa   Kemal\tAtatürk"), "mustafa kemal ataturk");
+assert.deepEqual(answerTokens("  Atatürk!! "), ["ataturk"]);
+assert.deepEqual(answerTokens("İSMET İNÖNÜ"), ["ismet", "inonu"]);
+assert.deepEqual(answerTokens("ISPARTA"), ["isparta"]);
+assert.deepEqual(answerTokens("H₂O"), ["h2o"]);
+assert.deepEqual(answerTokens("Mustafa   Kemal\tAtatürk"), ["mustafa", "kemal", "ataturk"]);
+assert.deepEqual(answerTokens("10.900 m"), ["10900", "metre"]);
+assert.deepEqual(answerTokens("bin dokuz yüz kırk beş"), ["1945"]);
+assert.deepEqual(answerTokens("Faktör VIII"), ["faktor", "8"]);
+assert.deepEqual(answerTokens("36,5 °C"), ["36,5", "derece"]);
+assert.deepEqual(answerTokens("Eritrositler"), ["eritrosit"]);
+
+const same: Array<[string, string]> = [
+  ["Mustafa Kemal Atatürk", "mustafa kemal attrk"],
+  ["Mustafa Kemal Atatürk", "mustafakemal atatürk"],
+  ["Mustafa Kemal Atatürk", "m. kemal atatürk"],
+  ["Watson ve Crick", "Crick ve Watson"],
+  ["10.900 metre", "10900 m"],
+  ["10.900 metre", "10 bin 900 metre"],
+  ["Üç", "3"],
+  ["12 çift", "on iki çift"],
+  ["36,5 °C", "36.5 derece"],
+  ["4,5 saat", "dört buçuk saat"],
+  ["Eritrosit", "eritrositler"],
+  ["Leonardo da Vinci", "leonardo davinchi"],
+  ["Zambiya ve Zimbabve", "zambia ve zimbabwe"],
+  ["Kilimanjaro", "kilimancaro"],
+  ["Faktör VIII", "faktör 8"],
+  ["Tip IV kollajen", "tip 4 kollajen"],
+];
+for (const [a, b] of same) assert.ok(isSameAnswer(a, b), `"${a}" and "${b}" are the same answer`);
+
+const different: Array<[string, string]> = [
+  ["Gambiya", "Zambiya"],
+  ["İran", "Irak"],
+  ["Slovakya", "Slovenya"],
+  ["Avusturya", "Avustralya"],
+  ["Mali", "Malawi"],
+  ["Nijer", "Nijerya"],
+  ["Tuna Nehri", "Tana Nehri"],
+  ["Volga Nehri", "Volta Nehri"],
+  ["1920", "1921"],
+  ["1975-76", "1975-1976"],
+  ["3,5 g", "5,3 g"],
+  ["C vitamini", "D vitamini"],
+  ["Protein C", "Protein S"],
+  ["Faktör VIII", "Faktör VII"],
+  ["ATP7A", "ATP7B"],
+  ["Laktaz", "Laktoz"],
+  ["Kuzey Kore", "Güney Kore"],
+  ["Düşük anyon açıklı metabolik asidoz", "Yüksek anyon açıklı metabolik asidoz"],
+];
+for (const [a, b] of different) assert.ok(!isSameAnswer(a, b), `"${a}" and "${b}" are different answers`);
 
 const ataturk = ["Mustafa Kemal Atatürk"];
 assert.ok(isTooCloseToTruth("Mustafa Kemal Atatürk", ataturk));
+assert.ok(isTooCloseToTruth("mustafa kemal attrk", ataturk), "typos of the truth count as the truth");
 assert.ok(isTooCloseToTruth("ataturk", ataturk), "a partial name is still the truth");
 assert.ok(isTooCloseToTruth("Gazi Mustafa Kemal Atatürk", ataturk));
+assert.ok(isTooCloseToTruth("dostoyevsky", ["Fyodor Dostoyevski"]));
+assert.ok(isTooCloseToTruth("atlantik ve pasifik", ["Atlantik Okyanusu ve Pasifik Okyanusu"]));
 assert.ok(!isTooCloseToTruth("İsmet İnönü", ataturk));
 assert.ok(!isTooCloseToTruth("Kemal Sunal", ataturk));
 assert.ok(isTooCloseToTruth("11 kişi", ["11"]), "numbers count even when short");
 assert.ok(!isTooCloseToTruth("110", ["11"]));
 assert.ok(!isTooCloseToTruth("Tuzlu su", ["Su"]), "very short words don't block longer fakes");
 assert.ok(isTooCloseToTruth("Büyük Ağrı Dağı", ["Ağrı Dağı"]));
+assert.ok(!isTooCloseToTruth("Küçük Ağrı Dağı", ["Ağrı Dağı"]), "a qualifier names a different place");
+assert.ok(!isTooCloseToTruth("Güney Sudan", ["Sudan"]));
+assert.ok(!isTooCloseToTruth("Afrika", ["Güney Afrika"]));
 assert.ok(!isTooCloseToTruth("Tuz Gölü", ["Van Gölü"]));
 assert.ok(!isTooCloseToTruth("   ", ataturk));
 
 let nextId = 0;
 const makeId = () => `o${++nextId}`;
-const identity = (n: number) => n - 1;
 
 {
   const options = buildOptions({
     answer: "Mustafa Kemal Atatürk",
     fakes: [
-      { playerId: "p1", text: "Tayyip" },
-      { playerId: "p2", text: "Angela Merkel" },
-      { playerId: "p3", text: "  TAYYİP " },
+      { playerId: "p1", text: "TAYYİP" },
+      { playerId: "p2", text: "Isaac Newton" },
     ],
-    decoys: [],
-    targetCount: 4,
     makeId,
   });
-  assert.equal(options.length, 3, "identical fakes merge into one option");
+  assert.equal(options.length, 3, "the truth plus one option per fake");
+  assert.deepEqual(options.map((o) => o.text).sort(), ["mustafa kemal atatürk", "tayyip", "ısaac newton"]);
   assert.equal(options.filter((o) => o.correct).length, 1);
-  const merged = options.find((o) => o.text === "Tayyip");
-  assert.deepEqual(merged?.authorIds, ["p1", "p3"]);
+  assert.deepEqual(options.find((o) => o.text === "tayyip")?.authorIds, ["p1"]);
   assert.equal(new Set(options.map((o) => o.id)).size, options.length);
 }
 
 {
-  const options = buildOptions({
-    answer: "1453",
-    fakes: [{ playerId: "p1", text: "1071" }],
-    decoys: ["1071", "1299", "1461", "1923"],
-    targetCount: 4,
-    makeId,
-    rand: identity,
-  });
-  assert.equal(options.length, 4, "decoys top up the missing fakes");
-  assert.equal(options.filter((o) => o.house).length, 2);
-  assert.equal(options.filter((o) => normalizeAnswer(o.text) === "1071").length, 1, "decoys never duplicate");
-  assert.deepEqual(options.find((o) => o.text === "1071")?.authorIds, ["p1"]);
-}
-
-{
   // The worked example from the game brief.
-  const truth: RoundOption = { id: "t", text: "Mustafa Kemal Atatürk", correct: true, house: false, authorIds: [] };
+  const truth: RoundOption = { id: "t", text: "mustafa kemal atatürk", correct: true, authorIds: [] };
   const options: RoundOption[] = [
     truth,
-    { id: "f1", text: "Tayyip", correct: false, house: false, authorIds: ["p1"] },
-    { id: "f2", text: "Angela Merkel", correct: false, house: false, authorIds: ["p2"] },
-    { id: "f3", text: "İsmet İnönü", correct: false, house: false, authorIds: ["p3"] },
+    { id: "f1", text: "tayyip", correct: false, authorIds: ["p1"] },
+    { id: "f2", text: "angela merkel", correct: false, authorIds: ["p2"] },
+    { id: "f3", text: "ismet inönü", correct: false, authorIds: ["p3"] },
   ];
   const result = scoreRound(options, new Map([["p1", "t"], ["p2", "t"], ["p3", "f1"]]));
   assert.deepEqual(result.deltas, { p1: 3, p2: 1 });
   assert.deepEqual(result.correctVoterIds, ["p1", "p2"]);
   assert.deepEqual(result.fooled, [{ authorId: "p1", voterId: "p3" }]);
 
-  const shared: RoundOption[] = [
-    truth,
-    { id: "m", text: "Tayyip", correct: false, house: false, authorIds: ["p1", "p2"] },
-    { id: "h", text: "Celal Bayar", correct: false, house: true, authorIds: [] },
-  ];
-  const sharedResult = scoreRound(shared, new Map([["p3", "m"], ["p4", "m"], ["p1", "h"]]));
-  assert.deepEqual(sharedResult.deltas, { p1: 4, p2: 4 }, "co-authors each earn per fooled player; house picks pay nobody");
+  const twice = scoreRound(options, new Map([["p2", "f1"], ["p3", "f1"]]));
+  assert.deepEqual(twice.deltas, { p1: 4 }, "2 points per fooled player");
 }
 
 {
-  const pool = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const q = (id: string, prompt: string, answer: string) => ({ id, prompt, answer });
+  const pool = [q("a", "Soru a?", "Ankara"), q("b", "Soru b?", "İzmir"), q("c", "Soru c?", "Bursa")];
   assert.deepEqual(
-    pickQuestions(pool, 2, new Set(["a"])).map((q) => q.id).sort(),
+    pickQuestions(pool, 2, new Set(["a"])).map((x) => x.id).sort(),
     ["b", "c"],
     "unused questions come first",
   );
   assert.equal(pickQuestions(pool, 10, new Set()).length, 3, "rounds cap at the pool size");
+
+  const giveaways = [
+    q("capital", "Türkiye'nin başkenti neresidir?", "Ankara"),
+    q("castle", "Ankara Kalesi hangi şehirdedir?", "Ankara"),
+    q("hint", "Anıtkabir hangi şehirdedir?", "Ankara"),
+    q("other", "Ege'nin incisi hangi şehirdir?", "İzmir"),
+  ];
+  for (let i = 0; i < 30; i++) {
+    const picked = pickQuestions(giveaways, 2, new Set()).map((x) => x.id);
+    assert.ok(picked.includes("other"), "questions sharing an answer, or naming another's answer, stay apart");
+  }
+  assert.equal(pickQuestions(giveaways, 4, new Set()).length, 4, "they still fill a game when nothing else is left");
 }
 
 {
-  const ids = ["karisik", "tarih"];
-  const s = applySettingsPatch(SICMIK_DEFAULT_SETTINGS, { rounds: 7, writeSeconds: 999, categoryId: "tarih" }, ids);
-  assert.deepEqual(s, { ...SICMIK_DEFAULT_SETTINGS, rounds: 7, categoryId: "tarih" });
+  const ids = ["karisik", "tip"];
+  const s = applySettingsPatch(SICMIK_DEFAULT_SETTINGS, { rounds: 7, writeSeconds: 999, categoryId: "tip" }, ids);
+  assert.deepEqual(s, { ...SICMIK_DEFAULT_SETTINGS, rounds: 7, categoryId: "tip" });
   assert.deepEqual(applySettingsPatch(s, { categoryId: "nope", voteSeconds: "10" }, ids), s);
+  assert.equal(applySettingsPatch(s, { rounds: SICMIK_MAX_ROUNDS }, ids).rounds, 20);
+  assert.equal(applySettingsPatch(s, { rounds: SICMIK_MIN_ROUNDS }, ids).rounds, 3);
+  for (const rounds of [2, 21, 12.5, "12", null]) {
+    assert.equal(applySettingsPatch(s, { rounds }, ids).rounds, 7, `rounds ${rounds} is rejected`);
+  }
 }
 
 {
-  const categoryIds = new Set(SICMIK_CATEGORIES.map((c) => c.id));
+  assert.deepEqual(
+    SICMIK_CATEGORIES.map((c) => [c.id, SICMIK_QUESTIONS.filter((q) => q.category === c.id).length]),
+    [["genel", 120], ["cografya", 130], ["spor", 117], ["tip", 120]],
+  );
   const ids = new Set<string>();
   for (const q of SICMIK_QUESTIONS) {
     assert.ok(!ids.has(q.id), `duplicate question id ${q.id}`);
     ids.add(q.id);
-    assert.ok(categoryIds.has(q.category), `${q.id}: unknown category ${q.category}`);
     assert.ok(q.prompt.trim() && q.answer.trim(), `${q.id}: empty prompt or answer`);
-    const truths = [q.answer, ...(q.alternatives ?? [])];
-    for (const decoy of q.decoys ?? []) {
-      assert.ok(!isTooCloseToTruth(decoy, truths), `${q.id}: decoy "${decoy}" gives the answer away`);
-    }
+    assert.ok((q.alternatives ?? []).every((a) => a.trim()), `${q.id}: empty alternative`);
+    // Turkish lowercasing turns these into "ı": "VIII" → "vııı", "PIGA" → "pıga".
+    assert.ok(
+      !/(?<![\p{L}\p{N}])[\p{Lu}\p{N}]*I[\p{Lu}\p{N}]*(?![\p{L}\p{N}])/u.test(q.answer),
+      `${q.id}: write "${q.answer}" in lowercase`,
+    );
+    const prompt = answerTokens(q.prompt).join(" ");
+    assert.ok(!` ${prompt} `.includes(` ${answerTokens(q.answer).join(" ")} `), `${q.id}: the prompt gives the answer away`);
   }
 }
 
@@ -145,8 +201,7 @@ const TEST_QUESTIONS: SicmikQuestion[] = [1, 2, 3].map((n) => ({
   category: "test",
   prompt: `Soru ${n}: Türkiye Cumhuriyeti'nin ilk cumhurbaşkanı kimdir?`,
   answer: "Mustafa Kemal Atatürk",
-  alternatives: ["Atatürk"],
-  decoys: ["Celal Bayar", "Kazım Karabekir"],
+  alternatives: ["Gazi Mustafa Kemal"],
 }));
 
 const httpServer = createServer();
@@ -232,6 +287,7 @@ class Client {
   async expectError(code: string) {
     const msg = await this.waitMessage((m) => m.type === "error" && m.code === code, `error ${code}`);
     assert.equal(msg.type, "error");
+    return msg.type === "error" ? msg.message : "";
   }
 
   me() {
@@ -246,6 +302,7 @@ class Client {
 
 const inPhase = (phase: SicmikRoomState["phase"], round?: number) => (s: SicmikRoomState) =>
   s.phase === phase && (round === undefined || s.round?.number === round);
+const byName = (s: SicmikRoomState, name: string) => s.players.find((p) => p.name === name)!;
 
 async function voteFor(client: Client, pick: (s: SicmikRoomState) => string) {
   const state = await client.waitState(inPhase("voting"), "voting");
@@ -254,7 +311,7 @@ async function voteFor(client: Client, pick: (s: SicmikRoomState) => string) {
 
 const truthId = (s: SicmikRoomState) => {
   // The client can't know the truth before the reveal; pick the option nobody in this test wrote.
-  const written = new Set(["Tayyip", "Angela Merkel", "İsmet İnönü", "Celal Bayar", "Kazım Karabekir"]);
+  const written = new Set(["tayyip", "angela merkel", "ismet inönü", "celal bayar", "recep peker"]);
   return s.round!.options!.find((o) => !written.has(o.text))!.id;
 };
 
@@ -283,6 +340,11 @@ assert.deepEqual(ayse.state!.players.map((p) => p.color), [0, 1, 2], "each playe
 
 bora.send({ type: "update_settings", settings: { rounds: 7 } });
 await bora.expectError("NOT_HOST");
+ayse.send({ type: "update_settings", settings: { rounds: 20 } });
+await cem.waitState((s) => s.settings.rounds === 20, "rounds slider at its maximum");
+ayse.send({ type: "update_settings", settings: { rounds: 21, writeSeconds: 10 } });
+const outOfRange = await cem.waitState((s) => s.settings.writeSeconds === 10, "valid part of the patch applied");
+assert.equal(outOfRange.settings.rounds, 20, "rounds above the slider's range are ignored");
 ayse.send({ type: "update_settings", settings: { rounds: 3, categoryId: "test", writeSeconds: 10, voteSeconds: 10 } });
 await cem.waitState((s) => s.settings.rounds === 3 && s.settings.categoryId === "test", "settings sync");
 
@@ -302,19 +364,29 @@ assert.equal(writing.round!.options, null);
 assert.equal(writing.round!.answer, null);
 assert.ok(writing.timer && writing.timer.totalMs === 200, "write timer follows the setting");
 for (const c of [ayse, bora, cem]) {
-  assert.ok(!JSON.stringify(c.state).includes("Mustafa Kemal Atatürk"), "the answer stays on the server");
+  assert.ok(!JSON.stringify(c.state).toLocaleLowerCase("tr-TR").includes("atatürk"), "the answer stays on the server");
 }
 
 bora.send({ type: "submit_fake", text: "atatürk" });
+assert.equal(await bora.expectError("ANSWER_TOO_CLOSE"), "Cevabı buldun ;) Başka bir cevapla diğerlerini sıçırt");
+bora.send({ type: "submit_fake", text: "mustafa kemal attrk" });
 await bora.expectError("ANSWER_TOO_CLOSE");
 ayse.send({ type: "submit_fake", text: "Tayyip" });
 await cem.waitState((s) => s.players.find((p) => p.name === "Ayşe")!.submitted, "submitted flag");
-assert.ok(!JSON.stringify(cem.state).includes("Tayyip"), "fakes stay hidden while writing");
+assert.ok(!JSON.stringify(cem.state).toLowerCase().includes("tayyip"), "fakes stay hidden while writing");
+assert.equal(ayse.state!.round!.yourFake, "tayyip", "fakes are kept in lowercase");
+bora.send({ type: "submit_fake", text: "  TAYYİP " });
+assert.equal(await bora.expectError("ANSWER_TAKEN"), "Bunu yazamazsın");
+assert.equal(byName(ayse.state!, "Bora").submitted, false, "a taken fake isn't accepted");
 bora.send({ type: "submit_fake", text: "Angela Merkel" });
 cem.send({ type: "submit_fake", text: "İsmet İnönü" });
 
 const voting = await cem.waitState(inPhase("voting", 1), "round 1 voting (early)");
-assert.equal(voting.round!.options!.length, 4);
+assert.deepEqual(
+  voting.round!.options!.map((o) => o.text).sort(),
+  ["angela merkel", "ismet inönü", "mustafa kemal atatürk", "tayyip"],
+  "every option, the truth included, is shown in lowercase",
+);
 assert.equal(voting.round!.options!.filter((o) => o.mine).length, 1);
 assert.ok(voting.round!.options!.every((o) => o.correct === undefined && o.authors === undefined));
 const cemsOwn = voting.round!.options!.find((o) => o.mine)!;
@@ -323,15 +395,14 @@ await cem.expectError("OWN_ANSWER");
 
 await voteFor(ayse, truthId);
 await voteFor(bora, truthId);
-await voteFor(cem, (s) => s.round!.options!.find((o) => o.text === "Tayyip")!.id);
+await voteFor(cem, (s) => s.round!.options!.find((o) => o.text === "tayyip")!.id);
 
 const reveal = await ayse.waitState(inPhase("reveal", 1), "round 1 reveal");
-const byName = (s: SicmikRoomState, name: string) => s.players.find((p) => p.name === name)!;
-assert.equal(reveal.round!.answer, "Mustafa Kemal Atatürk");
+assert.equal(reveal.round!.answer, "mustafa kemal atatürk");
 assert.equal(byName(reveal, "Ayşe").score, 3, "1 for the truth + 2 for fooling Cem");
 assert.equal(byName(reveal, "Bora").score, 1);
 assert.equal(byName(reveal, "Cem").score, 0);
-const tayyip = reveal.round!.options!.find((o) => o.text === "Tayyip")!;
+const tayyip = reveal.round!.options!.find((o) => o.text === "tayyip")!;
 assert.deepEqual(tayyip.authors!.map((p) => p.name), ["Ayşe"]);
 assert.deepEqual(tayyip.voters!.map((p) => p.name), ["Cem"]);
 assert.equal(reveal.round!.options!.find((o) => o.correct)!.voters!.length, 2);
@@ -350,7 +421,7 @@ await ayse.waitState((s) => !byName(s, "Bora").connected, "Bora shown offline");
 ayse.send({ type: "submit_fake", text: "Celal Bayar" });
 cem.send({ type: "submit_fake", text: "Recep Peker" });
 const voting2 = await ayse.waitState(inPhase("voting", 2), "round 2 voting without Bora");
-assert.equal(voting2.round!.options!.length, 4, "a house decoy fills Bora's missing fake");
+assert.equal(voting2.round!.options!.length, 3, "no filler option for Bora's missing fake");
 
 const bora2 = await Client.open("Bora (tekrar)");
 bora2.send({ type: "resume", code: boraSession.code, playerId: boraSession.playerId, token: "wrong" });
@@ -372,9 +443,12 @@ const cem2 = await Client.open("Cem (yeni sekme)");
 cem2.send({ type: "resume", ...cem.session! });
 await cem.expectError("SESSION_REPLACED");
 await cem2.waitState(inPhase("writing", 3), "Cem in the new tab");
-const voting3 = await ayse.waitState(inPhase("voting", 3), "writing timed out", 3000);
-assert.equal(voting3.round!.options!.length, 3, "truth + the two decoys there are");
-await ayse.waitState(inPhase("reveal", 3), "voting timed out", 3000);
+const reveal3 = await ayse.waitState(inPhase("reveal", 3), "writing timed out", 3000);
+assert.equal(reveal3.round!.options!.length, 1, "only the truth is left");
+assert.ok(
+  !ayse.messages.some((m) => m.type === "state" && inPhase("voting", 3)(m.state)),
+  "without fakes there is nothing to vote on",
+);
 const final = await ayse.waitState(inPhase("finished"), "game finished", 3000);
 assert.equal(final.finishReason, "completed");
 assert.equal(final.round, null);

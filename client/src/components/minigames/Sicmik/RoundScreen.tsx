@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Lock, Send } from "lucide-react";
-import { SICMIK_FAKE_MAX_LENGTH, SICMIK_POINTS, type SicmikRoomState } from "@shared/sicmik";
+import {
+  SICMIK_FAKE_MAX_LENGTH,
+  SICMIK_POINTS,
+  type SicmikErrorCode,
+  type SicmikRoomState,
+} from "@shared/sicmik";
 import Leaderboard from "./Leaderboard";
 import { People, TimerBar, optionLetter, useCountdown, type Countdown } from "./ui";
 
+export interface FakeRejection {
+  code: SicmikErrorCode;
+  message: string;
+}
+
 interface RoundScreenProps {
   room: SicmikRoomState;
-  fakeError: string | null;
+  fakeError: FakeRejection | null;
   onFakeErrorClear: () => void;
   onSubmitFake: (text: string) => boolean;
   onVote: (optionId: string) => boolean;
@@ -98,7 +108,7 @@ function WritingPanel({
 }: {
   room: SicmikRoomState;
   countdown: Countdown | null;
-  error: string | null;
+  error: FakeRejection | null;
   onErrorClear: () => void;
   onSubmit: (text: string) => boolean;
 }) {
@@ -106,12 +116,20 @@ function WritingPanel({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const autoSent = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const submitted = round.yourFake !== null;
   const done = room.players.filter((p) => p.submitted).length;
+  const foundTruth = error?.code === "ANSWER_TOO_CLOSE";
 
   useEffect(() => {
     if (error) setSending(false);
   }, [error]);
+
+  useEffect(() => {
+    if (!error || sending) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [error, sending]);
 
   useEffect(() => {
     if (submitted || sending || autoSent.current || !draft.trim()) return;
@@ -153,12 +171,14 @@ function WritingPanel({
       </p>
       <div className="sc-write__row">
         <input
+          ref={inputRef}
           id="sc-fake"
-          className={`sc-input sc-input--big${error ? " is-invalid" : ""}`}
+          className={`sc-input sc-input--big sc-input--lower${error ? (foundTruth ? " is-found" : " is-invalid") : ""}`}
           value={draft}
           maxLength={SICMIK_FAKE_MAX_LENGTH}
           placeholder="Sahte cevabın…"
           autoComplete="off"
+          autoCapitalize="none"
           autoFocus
           disabled={sending}
           aria-invalid={Boolean(error)}
@@ -172,8 +192,8 @@ function WritingPanel({
         </button>
       </div>
       {error && (
-        <p className="sc-error" role="alert">
-          {error}
+        <p className={foundTruth ? "sc-note" : "sc-error"} role="alert">
+          {error.message}
         </p>
       )}
       <Progress done={done} total={room.players.length} verb="yazdı" />
@@ -236,10 +256,16 @@ function RevealPanel({
   const picked = options.find((o) => o.id === round.yourVote);
   const victims = options.find((o) => o.mine)?.voters ?? [];
 
+  const nobodyWrote = options.length <= 1;
+
   let tone: "good" | "bad" | "meh";
   let headline: string;
   let detail: ReactNode;
-  if (!picked) {
+  if (nobodyWrote) {
+    tone = "meh";
+    headline = "Kimse sahte cevap yazmadı";
+    detail = "Bu tur seçim yapılmadı.";
+  } else if (!picked) {
     tone = "meh";
     headline = "Seçim yapmadın";
     detail = "Bu tur gerçeği aramadın.";
@@ -247,10 +273,6 @@ function RevealPanel({
     tone = "good";
     headline = "Doğru bildin!";
     detail = `Gerçek cevabı buldun, +${SICMIK_POINTS.correct}.`;
-  } else if (picked.house) {
-    tone = "bad";
-    headline = "Sıçtın!";
-    detail = "Sıçmık'ın tuzağına düştün.";
   } else {
     tone = "bad";
     headline = "Sıçtın!";
@@ -261,16 +283,15 @@ function RevealPanel({
     );
   }
 
-  const foolLine: ReactNode =
-    round.yourFake === null ? (
-      "Bu tur sahte cevap yazmadın."
-    ) : victims.length > 0 ? (
-      <>
-        <b>{victims.length} kişiyi sıçırttın:</b> <People people={victims} />
-      </>
-    ) : (
-      "Sahte cevabın kimseyi kandıramadı."
-    );
+  const foolLine: ReactNode = nobodyWrote ? null : round.yourFake === null ? (
+    "Bu tur sahte cevap yazmadın."
+  ) : victims.length > 0 ? (
+    <>
+      <b>{victims.length} kişiyi sıçırttın:</b> <People people={victims} />
+    </>
+  ) : (
+    "Sahte cevabın kimseyi kandıramadı."
+  );
 
   return (
     <div className="sc-panel sc-reveal">
@@ -281,7 +302,7 @@ function RevealPanel({
         <span className="sc-verdict__text">
           <strong>{headline}</strong>
           <span>{detail}</span>
-          <span>{foolLine}</span>
+          {foolLine && <span>{foolLine}</span>}
         </span>
         <span className={`sc-verdict__delta${myDelta > 0 ? " is-plus" : ""}`}>+{myDelta}</span>
       </div>
@@ -289,9 +310,9 @@ function RevealPanel({
       <div className="sc-options sc-options--reveal">
         {options.map((o, i) => {
           const voters = o.voters ?? [];
-          const kind = o.correct ? "is-correct" : o.house ? "is-house" : "is-fake";
+          const kind = o.correct ? "is-correct" : "is-fake";
           const points =
-            voters.length === 0 || o.house
+            voters.length === 0
               ? 0
               : o.correct
                 ? SICMIK_POINTS.correct
@@ -308,8 +329,6 @@ function RevealPanel({
                 <span className="sc-option__meta">
                   {o.correct ? (
                     <span className="sc-badge sc-badge--truth">Gerçek cevap</span>
-                  ) : o.house ? (
-                    <span className="sc-badge sc-badge--house">Sıçmık'ın tuzağı</span>
                   ) : (
                     <>
                       Yazan: <People people={o.authors ?? []} />

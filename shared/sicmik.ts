@@ -15,7 +15,8 @@ export const SICMIK_POINTS = {
   perFooled: 2,
 } as const;
 
-export const SICMIK_ROUND_OPTIONS = [3, 5, 7, 10] as const;
+export const SICMIK_MIN_ROUNDS = 3;
+export const SICMIK_MAX_ROUNDS = 20;
 export const SICMIK_WRITE_SECONDS_OPTIONS = [10, 15, 20, 30, 45] as const;
 export const SICMIK_VOTE_SECONDS_OPTIONS = [10, 15, 20, 30] as const;
 
@@ -79,7 +80,6 @@ export interface SicmikOptionView {
   mine: boolean;
   /** Only sent once the round is revealed. */
   correct?: boolean;
-  house?: boolean;
   authors?: SicmikPersonRef[];
   voters?: SicmikPersonRef[];
 }
@@ -137,6 +137,7 @@ export type SicmikErrorCode =
   | "PLAYERS_NOT_READY"
   | "NO_QUESTIONS"
   | "ANSWER_TOO_CLOSE"
+  | "ANSWER_TAKEN"
   | "EMPTY_ANSWER"
   | "OWN_ANSWER"
   | "INVALID"
@@ -153,6 +154,15 @@ export type SicmikServerMessage =
 export function cleanText(raw: unknown, maxLength: number): string {
   if (typeof raw !== "string") return "";
   return Array.from(raw.replace(/\s+/g, " ").trim()).slice(0, maxLength).join("").trim();
+}
+
+/**
+ * Answers are shown in lowercase so capitals can't give the real one away.
+ * Turkish rules apply (I → ı, İ → i), so foreign words with a dotless capital I
+ * ("Isaac", "VIII") have to be written in lowercase at the source.
+ */
+export function lowercaseTr(text: string): string {
+  return text.toLocaleLowerCase("tr-TR");
 }
 
 export function cleanRoomCode(raw: unknown): string {
