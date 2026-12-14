@@ -70,6 +70,20 @@ A React-based minigame hub with a 4x4 grid menu. Each game is a self-contained c
 - **Questions**: `server/sicmik/questions/` — `index.ts` lists the categories (Genel Kültür, Coğrafya, Spor, Tıp; "Karışık" is added by the server) and builds ids; one file per category (`genel-kultur.ts`, `cografya.ts`, `spor.ts`, `tip.ts`) holds `{ prompt, answer, alternatives? }` entries. `alternatives` are other ways to write the real answer (players can't submit those either). Write foreign words with a capital I in lowercase ("isaac newton", "faktör viii"), since Turkish lowercasing turns I into ı.
 - Tests: `npx tsx scripts/test-sicmik.mts` (rules, answer matching, question bank checks, the reveal timeline, plus a full multi-client protocol run)
 
+### Football (`football`) — Phase 0 (skeleton) COMPLETE
+- Single-player, data-driven club management game in Turkish: the player is both chairman and head coach of a small club and climbs a fictional country's 5-tier pyramid (Bölgesel Amatör Lig → 3. Lig → 2. Lig → 1. Lig → Süper Lig) towards the Champions League
+- Runs fully in the browser; `GameArea.tsx` loads it with `React.lazy`, so its code is a separate chunk fetched only when the game is opened
+- `engine/` is pure TypeScript (no React) so seasons can be simulated headless:
+  - `rng.ts`: seeded mulberry32 `Rng` whose whole state is one uint32 (stored in the save as `rngState`); `fork(label)` gives independent child streams
+  - `types.ts`: `CareerSave`, `CareerMeta`, `Country`, `ClubIdentity`
+  - `data/countries.ts`: countries as data (only `ANADOLU` for now; more countries can be added later without changing the model)
+  - `newCareer.ts`: new-career validation, difficulties (starting balance), random club identity, `createCareer`
+  - `saveFormat.ts`: `SAVE_VERSION`, `migrateSave` (add a step to `MIGRATIONS` whenever the save shape changes), `toMeta`
+- Saves live in IndexedDB (`store/db.ts`, database `football`): `saves` holds full careers, `meta` holds the small summaries the career list reads
+- UI: `FootballGame.tsx` (HUD, screen switching), `ui/TitleScreen` (career list), `ui/NewCareerWizard` (club, colours/crest, difficulty/seed), `ui/CareerDashboard`, `ui/Crest` (SVG crest from colours + pattern); styles in `football.css` (`fb-` prefix)
+- Roadmap: world generation (players, clubs, leagues) → season and fixtures → match engine with live commentary and 2D pitch → squad/tactics/training → finances and facilities → transfers and youth → domestic cup and Champions League → polish and balance
+- Tests: `npx tsx scripts/test-football.mts`
+
 ## Adding a New Game
 
 1. Update `useMinigames.tsx` — set `isAvailable: true` and update the description
