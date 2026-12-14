@@ -51,6 +51,13 @@ export const useMinigames = create<MinigamesState>(() => ({
       isAvailable: true
     },
     {
+      id: "football",
+      title: "Football",
+      icon: "⚽",
+      description: "Küçük bir kulübün başkanı ve teknik direktörü ol, amatör ligden Şampiyonlar Ligi'ne yüksel.",
+      isAvailable: true
+    },
+    {
       id: "word-scramble",
       title: "Word Scramble",
       icon: "📝",

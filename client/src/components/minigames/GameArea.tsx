@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { GameType } from "@/lib/stores/useMinigames";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,12 +11,14 @@ import ChessHub from "./Chess/ChessHub";
 import SimplifiedReactionTest from "./ReactionTest/SimplifiedReactionTest";
 import SicmikGame from "./Sicmik/SicmikGame";
 
+const FootballGame = lazy(() => import("./Football/FootballGame"));
+
 interface GameAreaProps {
   game: GameType;
 }
 
 const GameArea = ({ game }: GameAreaProps) => {
-  const isDedicatedGame = game.id === "speed-typer" || game.id === "barricade" || game.id === "blackjack" || game.id === "chess" || game.id === "reaction-test" || game.id === "sicmik";
+  const isDedicatedGame = game.id === "speed-typer" || game.id === "barricade" || game.id === "blackjack" || game.id === "chess" || game.id === "reaction-test" || game.id === "sicmik" || game.id === "football";
   const [isLoading, setIsLoading] = useState(!isDedicatedGame);
   const [gameStarted, setGameStarted] = useState(false);
   const [score, setScore] = useState(0);
@@ -96,6 +98,20 @@ const GameArea = ({ game }: GameAreaProps) => {
 
     if (game.id === "sicmik") {
       return <SicmikGame />;
+    }
+
+    if (game.id === "football") {
+      return (
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center">
+              <div className="h-10 w-10 animate-spin rounded-full border-4 border-emerald-400/30 border-t-emerald-400" />
+            </div>
+          }
+        >
+          <FootballGame />
+        </Suspense>
+      );
     }
 
     // Barricade Game
@@ -192,7 +208,7 @@ const GameArea = ({ game }: GameAreaProps) => {
   
   const isChess = game.id === "chess";
   const isBlackjack = game.id === "blackjack";
-  const isFullHeight = isBlackjack || game.id === "speed-typer" || game.id === "reaction-test" || game.id === "sicmik";
+  const isFullHeight = isBlackjack || game.id === "speed-typer" || game.id === "reaction-test" || game.id === "sicmik" || game.id === "football";
 
   return (
     <Card className={cn(

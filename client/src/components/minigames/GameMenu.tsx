@@ -13,6 +13,7 @@ const GAME_ACCENTS: Record<string, { from: string; to: string; tagline: string }
   blackjack: { from: "#22c55e", to: "#0f766e", tagline: "Hit me. Gently." },
   "reaction-test": { from: "#facc15", to: "#f97316", tagline: "Blink and you lose" },
   sicmik: { from: "#f472b6", to: "#a855f7", tagline: "Kandır ama kanma" },
+  football: { from: "#a3e635", to: "#10b981", tagline: "Amatörden zirveye" },
 };
 
 const FALLBACK_ACCENT = { from: "#a78bfa", to: "#6366f1", tagline: "Give it a spin" };
