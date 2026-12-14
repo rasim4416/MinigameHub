@@ -1,34 +1,29 @@
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { findCity, findCountry } from "../engine/data/countries";
-import type { World } from "../engine/types";
-import { averageAge, divisionOf, squadOf, teamStrength } from "../engine/world";
-import { Rating } from "./badges";
+import { findCountry } from "../engine/data/countries";
+import { divisionLegend } from "../engine/standings";
+import type { CareerSave } from "../engine/types";
+import { divisionOf } from "../engine/world";
 import Crest from "./Crest";
 import SquadView from "./SquadView";
+import StandingsTable from "./StandingsTable";
 
-interface LeagueViewProps {
-  world: World;
-  userClubId: string;
-  season: number;
-}
-
-export default function LeagueView({ world, userClubId, season }: LeagueViewProps) {
+export default function LeagueView({ career }: { career: CareerSave }) {
+  const { world, userClubId } = career;
+  const season = career.date.season;
   const country = findCountry(world.countryId)!;
-  const [divisionId, setDivisionId] = useState(() => divisionOf(world, userClubId)?.id ?? world.divisions[0].id);
+  const userDivisionId = divisionOf(world, userClubId)?.id ?? world.divisions[0].id;
+  const [divisionId, setDivisionId] = useState(userDivisionId);
   const [viewedClubId, setViewedClubId] = useState<string | null>(null);
-  const division = world.divisions.find((d) => d.id === divisionId)!;
+  const division = world.divisions.find((d) => d.id === divisionId) ?? world.divisions[0];
+  const rows = career.standings.tables[division.id] ?? [];
+  const started = rows.some((row) => row.played > 0);
+  const spec = country.pyramid[division.tier - 1];
 
-  const clubs = useMemo(
-    () =>
-      division.clubIds
-        .map((id) => {
-          const squad = squadOf(world, id);
-          return { club: world.clubs[id], strength: teamStrength(squad), age: averageAge(squad, season) };
-        })
-        .sort((a, b) => b.strength - a.strength),
-    [world, division, season],
-  );
+  useEffect(() => {
+    setDivisionId(userDivisionId);
+    setViewedClubId(null);
+  }, [userDivisionId, season]);
 
   if (viewedClubId) {
     const club = world.clubs[viewedClubId];
@@ -81,44 +76,14 @@ export default function LeagueView({ world, userClubId, season }: LeagueViewProp
 
       <section className="fb-card" aria-labelledby="fb-division-title">
         <h3 id="fb-division-title">{division.name}</h3>
-        <p className="fb-muted">Kulüpler takım gücüne göre sıralı. Puan durumu fikstürle birlikte gelecek.</p>
-        <div className="fb-table-wrap">
-          <table className="fb-table fb-table--clubs">
-            <thead>
-              <tr>
-                <th scope="col">#</th>
-                <th scope="col">Kulüp</th>
-                <th scope="col">Şehir</th>
-                <th scope="col">Yaş ort.</th>
-                <th scope="col">Güç</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clubs.map(({ club, strength, age }, i) => (
-                <tr
-                  key={club.id}
-                  className={club.id === userClubId ? "is-user" : undefined}
-                  onClick={() => setViewedClubId(club.id)}
-                  tabIndex={0}
-                  onKeyDown={(e) => e.key === "Enter" && setViewedClubId(club.id)}
-                >
-                  <td className="fb-dim">{i + 1}</td>
-                  <td>
-                    <span className="fb-table__name">
-                      <Crest colors={club.identity.colors} pattern={club.identity.pattern} shortName={club.identity.shortName} size={22} />
-                      {club.identity.name}
-                    </span>
-                  </td>
-                  <td>{findCity(club.identity.countryId, club.identity.cityId)?.name ?? "?"}</td>
-                  <td className="fb-table__num">{age.toFixed(1)}</td>
-                  <td>
-                    <Rating value={strength} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <p className="fb-muted">{divisionLegend(spec)}</p>
+        {!started && <p className="fb-dim">Bölgeler ilk maç haftasından sonra puan sırasına göre boyanır. Sıralama eşitken kulüp adına göredir.</p>}
+        <StandingsTable world={world} rows={rows} userClubId={userClubId} onClub={setViewedClubId} />
+        <ul className="fb-legend">
+          <li><i className="is-title" /> Şampiyonluk</li>
+          <li><i className="is-promotion" /> Yükselme</li>
+          <li><i className="is-relegation" /> Düşme</li>
+        </ul>
       </section>
     </div>
   );

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { advanceDay as stepDay, advanceToNextMatch as stepToMatch, type DayReport } from "../engine/calendar";
 import { createCareer, type NewCareerInput } from "../engine/newCareer";
 import { randomSeedText } from "../engine/rng";
 import type { CareerMeta, CareerSave } from "../engine/types";
@@ -15,6 +16,10 @@ interface FootballState {
   career: CareerSave | null;
   saveState: SaveState;
   error: string | null;
+  /** True while a day step is being applied and written. */
+  busy: boolean;
+  lastReport: DayReport | null;
+  recapOpen: boolean;
 
   refreshSaves: () => Promise<void>;
   openNewCareer: () => void;
@@ -24,6 +29,9 @@ interface FootballState {
   deleteCareer: (id: string) => Promise<void>;
   saveCareer: () => Promise<void>;
   clearError: () => void;
+  advanceDay: () => Promise<void>;
+  advanceToNextMatch: () => Promise<void>;
+  dismissRecap: () => void;
 }
 
 function newCareerId(): string {
@@ -41,6 +49,9 @@ export const useFootball = create<FootballState>()((set, get) => ({
   career: null,
   saveState: "saved",
   error: null,
+  busy: false,
+  lastReport: null,
+  recapOpen: false,
 
   refreshSaves: async () => {
     if (!db.isStorageAvailable()) {
@@ -57,13 +68,13 @@ export const useFootball = create<FootballState>()((set, get) => ({
   openNewCareer: () => set({ screen: "new", error: null }),
 
   backToTitle: () => {
-    set({ screen: "title", career: null, saveState: "saved", error: null });
+    set({ screen: "title", career: null, saveState: "saved", error: null, lastReport: null, recapOpen: false });
     void get().refreshSaves();
   },
 
   startCareer: async (input) => {
     const career = createCareer(input, { id: newCareerId(), now: Date.now() });
-    set({ career, screen: "career", saveState: "unsaved", error: null });
+    set({ career, screen: "career", saveState: "unsaved", error: null, lastReport: null, recapOpen: false });
     await get().saveCareer();
   },
 
@@ -75,7 +86,7 @@ export const useFootball = create<FootballState>()((set, get) => ({
         void get().refreshSaves();
         return;
       }
-      set({ career, screen: "career", saveState: "saved", error: null });
+      set({ career, screen: "career", saveState: "saved", error: null, lastReport: null, recapOpen: false });
     } catch (error) {
       set({ error: errorText(error, "Kayıt açılamadı.") });
     }
@@ -108,4 +119,38 @@ export const useFootball = create<FootballState>()((set, get) => ({
   },
 
   clearError: () => set({ error: null }),
+
+  advanceDay: async () => {
+    await runClock(get, set, stepDay);
+  },
+
+  advanceToNextMatch: async () => {
+    await runClock(get, set, stepToMatch);
+  },
+
+  dismissRecap: () => set({ recapOpen: false }),
 }));
+
+async function runClock(
+  get: () => FootballState,
+  set: (partial: Partial<FootballState>) => void,
+  step: (career: CareerSave) => { save: CareerSave; report: DayReport },
+) {
+  const { career, busy } = get();
+  if (!career || busy) return;
+  set({ busy: true });
+  try {
+    const next = step(career);
+    set({
+      career: next.save,
+      lastReport: next.report,
+      recapOpen: next.report.season !== null,
+      saveState: "unsaved",
+    });
+    await get().saveCareer();
+  } catch (error) {
+    set({ error: errorText(error, "Gün ilerletilemedi.") });
+  } finally {
+    set({ busy: false });
+  }
+}
