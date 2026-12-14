@@ -24,17 +24,28 @@ export const CREST_PATTERNS: readonly { id: CrestPattern; name: string }[] = [
   { id: "chevron", name: "Şerit" },
 ];
 
+/**
+ * Deliberately avoids the patterns real professional clubs use ("<City>spor",
+ * "<City> FK", "<City> Gücü", "Belediyespor", "İdmanyurdu" …) so generated
+ * clubs never reproduce an existing club's name.
+ */
 export const CLUB_NAME_TEMPLATES: readonly ((city: string) => string)[] = [
-  (c) => `${c}spor`,
-  (c) => `${c} Gücü`,
-  (c) => `${c} İdmanyurdu`,
-  (c) => `${c} Gençlikspor`,
-  (c) => `${c} Belediyespor`,
-  (c) => `${c} FK`,
-  (c) => `Yeni ${c}spor`,
-  (c) => `${c} Gençlerbirliği`,
-  (c) => `${c} Anadolu FK`,
+  (c) => `${c} Atletik`,
   (c) => `${c} Yıldızspor`,
+  (c) => `${c} Şimşekspor`,
   (c) => `${c} Doğanspor`,
+  (c) => `${c} Kalespor`,
+  (c) => `${c} Akınspor`,
   (c) => `${c} Sanayispor`,
+  (c) => `${c} Ovaspor`,
+  (c) => `${c} Birlikspor`,
+  (c) => `${c} Vadispor`,
+  (c) => `${c} Çınarspor`,
+  (c) => `${c} Tepespor`,
+  (c) => `${c} Kartalları`,
+  (c) => `${c} Fırtınası`,
+  (c) => `${c} Kırlangıçspor`,
+  (c) => `${c} Demirkapı`,
+  (c) => `${c} Gençlik Kulübü`,
+  (c) => `Yeni ${c} Birlik`,
 ];

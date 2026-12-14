@@ -278,7 +278,7 @@ export default function NewCareerWizard({ onCancel, onStart }: NewCareerWizardPr
             </div>
             <div>
               <dt>Lig</dt>
-              <dd>{ANADOLU.leagueNames[ANADOLU.leagueNames.length - 1]}</dd>
+              <dd>{ANADOLU.pyramid[ANADOLU.pyramid.length - 1].name}</dd>
             </div>
             <div>
               <dt>Sezon</dt>
