@@ -6,16 +6,20 @@ export const ANADOLU: Country = {
   id: "anadolu",
   name: "Anadolu",
   pyramid: [
-    { name: "Süper Lig", groups: ["Süper Lig"], clubsPerGroup: 18, level: 68 },
-    { name: "1. Lig", groups: ["1. Lig"], clubsPerGroup: 18, level: 58 },
-    { name: "2. Lig", groups: ["2. Lig Beyaz Grup", "2. Lig Kırmızı Grup"], clubsPerGroup: 18, level: 50 },
+    // Places are chosen so every tier receives as many clubs as it loses.
+    { name: "Süper Lig", groups: ["Süper Lig"], clubsPerGroup: 18, level: 68, promotePerGroup: 0, promoteBestRunnersUp: 0, relegatePerGroup: 3 },
+    { name: "1. Lig", groups: ["1. Lig"], clubsPerGroup: 18, level: 58, promotePerGroup: 3, promoteBestRunnersUp: 0, relegatePerGroup: 3 },
+    { name: "2. Lig", groups: ["2. Lig Beyaz Grup", "2. Lig Kırmızı Grup"], clubsPerGroup: 18, level: 50, promotePerGroup: 1, promoteBestRunnersUp: 1, relegatePerGroup: 3 },
     {
       name: "3. Lig",
       groups: ["3. Lig 1. Grup", "3. Lig 2. Grup", "3. Lig 3. Grup", "3. Lig 4. Grup"],
       clubsPerGroup: 16,
       level: 43,
+      promotePerGroup: 1,
+      promoteBestRunnersUp: 2,
+      relegatePerGroup: 1,
     },
-    { name: "Bölgesel Amatör Lig", groups: ["Bölgesel Amatör Lig 1. Grup"], clubsPerGroup: 14, level: 35 },
+    { name: "Bölgesel Amatör Lig", groups: ["Bölgesel Amatör Lig 1. Grup"], clubsPerGroup: 14, level: 35, promotePerGroup: 4, promoteBestRunnersUp: 0, relegatePerGroup: 0 },
   ],
   nationalityWeights: { TR: 60, IT: 10, ES: 10, FR: 10, EN: 10 },
   cities: [

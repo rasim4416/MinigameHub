@@ -1,4 +1,6 @@
+import { buildSeasonCalendar } from "./calendar";
 import { ANADOLU, findCity, findCountry } from "./data/countries";
+import { standingsFromEvents } from "./standings";
 import { CLUB_COLORS, CLUB_NAME_TEMPLATES, CREST_PATTERNS } from "./data/clubStyle";
 import { SHORT_NAME_MAX, cleanShortName, collapseSpaces, suggestShortName } from "./naming";
 import { Rng, hashSeed, randomSeedText } from "./rng";
@@ -110,8 +112,9 @@ export function createCareer(input: NewCareerInput, opts: { id: string; now: num
   const seed = input.seed.trim() || randomSeedText();
   const rng = new Rng(hashSeed(seed));
   const founded = rng.int(1920, input.startYear - 10);
+  const country = findCountry(input.countryId)!;
   const { world, userClubId } = generateWorld(rng.fork("world"), {
-    country: findCountry(input.countryId)!,
+    country,
     season: input.startYear,
     difficulty: input.difficulty,
     userClub: {
@@ -124,6 +127,7 @@ export function createCareer(input: NewCareerInput, opts: { id: string; now: num
       founded,
     },
   });
+  const calendar = buildSeasonCalendar(world, input.startYear);
 
   return {
     version: SAVE_VERSION,
@@ -136,7 +140,9 @@ export function createCareer(input: NewCareerInput, opts: { id: string; now: num
     manager: { name: collapseSpaces(input.managerName) },
     userClubId,
     world,
-    date: { season: input.startYear, week: 0 },
+    date: { season: input.startYear, day: 0 },
+    calendar,
+    standings: standingsFromEvents(world, calendar.events, country),
     finances: { balance: DIFFICULTIES[input.difficulty].startingBalance },
   };
 }
