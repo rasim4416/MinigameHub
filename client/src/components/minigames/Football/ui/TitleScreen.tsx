@@ -6,6 +6,7 @@ import type { CareerMeta } from "../engine/types";
 import type { SavesStatus } from "../store/useFootball";
 import Crest from "./Crest";
 import { formatAgo } from "./format";
+import Overlay from "./Overlay";
 
 interface TitleScreenProps {
   saves: CareerMeta[];
@@ -102,7 +103,7 @@ export default function TitleScreen({ saves, savesStatus, onNew, onContinue, onD
       </section>
 
       {confirming && (
-        <div className="fb-overlay" role="dialog" aria-modal="true" aria-labelledby="fb-delete-title">
+        <Overlay labelledBy="fb-delete-title">
           <div className="fb-modal">
             <h3 id="fb-delete-title">Kariyer silinsin mi?</h3>
             <p>
@@ -124,7 +125,7 @@ export default function TitleScreen({ saves, savesStatus, onNew, onContinue, onD
               </button>
             </div>
           </div>
-        </div>
+        </Overlay>
       )}
     </div>
   );

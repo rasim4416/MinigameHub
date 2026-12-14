@@ -70,18 +70,24 @@ A React-based minigame hub with a 4x4 grid menu. Each game is a self-contained c
 - **Questions**: `server/sicmik/questions/` — `index.ts` lists the categories (Genel Kültür, Coğrafya, Spor, Tıp; "Karışık" is added by the server) and builds ids; one file per category (`genel-kultur.ts`, `cografya.ts`, `spor.ts`, `tip.ts`) holds `{ prompt, answer, alternatives? }` entries. `alternatives` are other ways to write the real answer (players can't submit those either). Write foreign words with a capital I in lowercase ("isaac newton", "faktör viii"), since Turkish lowercasing turns I into ı.
 - Tests: `npx tsx scripts/test-sicmik.mts` (rules, answer matching, question bank checks, the reveal timeline, plus a full multi-client protocol run)
 
-### Football (`football`) — Phase 0 (skeleton) COMPLETE
+### Football (`football`) — Phases 0–1 (skeleton, world generation) COMPLETE
 - Single-player, data-driven club management game in Turkish: the player is both chairman and head coach of a small club and climbs a fictional country's 5-tier pyramid (Bölgesel Amatör Lig → 3. Lig → 2. Lig → 1. Lig → Süper Lig) towards the Champions League
 - Runs fully in the browser; `GameArea.tsx` loads it with `React.lazy`, so its code is a separate chunk fetched only when the game is opened
 - `engine/` is pure TypeScript (no React) so seasons can be simulated headless:
   - `rng.ts`: seeded mulberry32 `Rng` whose whole state is one uint32 (stored in the save as `rngState`); `fork(label)` gives independent child streams
-  - `types.ts`: `CareerSave`, `CareerMeta`, `Country`, `ClubIdentity`
-  - `data/countries.ts`: countries as data (only `ANADOLU` for now; more countries can be added later without changing the model)
-  - `newCareer.ts`: new-career validation, difficulties (starting balance), random club identity, `createCareer`
-  - `saveFormat.ts`: `SAVE_VERSION`, `migrateSave` (add a step to `MIGRATIONS` whenever the save shape changes), `toMeta`
-- Saves live in IndexedDB (`store/db.ts`, database `football`): `saves` holds full careers, `meta` holds the small summaries the career list reads
-- UI: `FootballGame.tsx` (HUD, screen switching), `ui/TitleScreen` (career list), `ui/NewCareerWizard` (club, colours/crest, difficulty/seed), `ui/CareerDashboard`, `ui/Crest` (SVG crest from colours + pattern); styles in `football.css` (`fb-` prefix)
-- Roadmap: world generation (players, clubs, leagues) → season and fixtures → match engine with live commentary and 2D pitch → squad/tactics/training → finances and facilities → transfers and youth → domestic cup and Champions League → polish and balance
+  - `types.ts`: `CareerSave`, `World`, `Club`, `Player`, `Division`, `Country`, stat ids
+  - `data/countries.ts`: countries as data. Only `ANADOLU` for now: its `pyramid` (Süper Lig 18, 1. Lig 18, 2. Lig 2×18, 3. Lig 4×16, Bölgesel Amatör Lig 1×14 — 150 clubs) with a typical player `level` per tier, and `nationalityWeights` (Turkish 60%, Italian/Spanish/French/English 10% each)
+  - `data/names.ts`: first/last name pools per nationality (TR, IT, ES, FR, EN)
+  - `data/clubStyle.ts`: colours, crest patterns and club-name templates. The templates avoid the patterns real pro clubs use ("<City>spor", "<City> FK", "Gücü", "Belediyespor", "İdmanyurdu"), so generated clubs never copy a real name
+  - `stats.ts`: five stat groups with sub-stats, every value 1–100 (Teknik, Savunma, Fiziksel, Mental, Kalecilik). A player's overall is the plain average of his sub-stats, leaving out Kalecilik for outfield players and Teknik/Savunma for goalkeepers
+  - `players.ts`: player generation (position stat profiles, age curve, potential) and `retirementChance` (from 33, rising every year: 10%, 18%, 28%, 42%, 60%, 80%, certain from 39)
+  - `world.ts`: `generateWorld` builds every division, club and 22-man squad; the user's club takes a slot in the bottom tier. Helpers: `squadOf`, `divisionOf`, `teamStrength` (best keeper + ten best outfielders), `userClubOf`
+  - `lifecycle.ts`: `processSeasonEnd` retires players and replaces each with a 16-year-old of the same position at the same club, so the pool size stays constant (not wired to the UI until seasons exist)
+  - `newCareer.ts`: new-career validation, difficulties (starting balance; the user's club starts 3 above/below its tier level on easy/hard), random club identity, `createCareer`
+  - `saveFormat.ts`: `SAVE_VERSION` (2), `migrateSave` (add a step to `MIGRATIONS` whenever the save shape changes; v1 → v2 generates the world around a Phase 0 club), `toMeta`
+- Saves live in IndexedDB (`store/db.ts`, database `football`): `saves` holds full careers (about 1.8 MB with the whole world), `meta` holds the small summaries the career list reads
+- UI: `FootballGame.tsx` (HUD, screen switching, overlay root), `ui/TitleScreen` (career list), `ui/NewCareerWizard` (club, colours/crest, difficulty/seed), `ui/CareerDashboard` (Genel Bakış, Kadro, Lig tabs), `ui/SquadView` (sortable squad table), `ui/PlayerModal` (sub-stats), `ui/LeagueView` (pyramid, division table, any club's squad), `ui/Crest` (SVG crest), `ui/Overlay` (dialogs portal to the game root); styles in `football.css` (`fb-` prefix)
+- Roadmap: season and fixtures → match engine with live commentary and 2D pitch → squad/tactics/training → finances and facilities → transfers and youth → domestic cup and Champions League → polish and balance
 - Tests: `npx tsx scripts/test-football.mts`
 
 ## Adding a New Game
