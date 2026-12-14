@@ -1,4 +1,5 @@
 import { NAME_POOLS } from "./data/names";
+import { freshForm } from "./form";
 import type { Rng } from "./rng";
 import { ALL_STATS, CATEGORY_OF, clampStat, overall, overallStats } from "./stats";
 import type { Attributes, Nationality, Player, Position, StatCategory, StatId } from "./types";
@@ -95,6 +96,7 @@ export function generatePlayer(rng: Rng, opts: SpawnOptions): Player {
     attributes,
     potential: clampStat(current + headroom),
     clubId: opts.clubId,
+    form: freshForm(rng),
   };
 }
 

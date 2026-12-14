@@ -738,6 +738,68 @@ select.fb-input option { background: #0a1814; color: var(--fb-text); }
 .fb-recap p + p { margin-top: 8px; }
 .fb-recap strong { color: var(--fb-text); }
 
+.fb-tag {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fb-bad);
+}
+.fb-tag.is-warn { color: var(--fb-warn); }
+.fb-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--fb-from);
+  font-size: 12px;
+  font-weight: 650;
+}
+.fb-results .fb-btn { margin-top: 10px; }
+
+.fb-match { width: min(680px, 100%); display: flex; flex-direction: column; max-height: min(86vh, 760px); }
+.fb-scoreboard {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: center;
+}
+.fb-scoreboard__side { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 700; }
+.fb-scoreboard__side span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-scoreboard__side.is-away { justify-content: flex-end; text-align: right; }
+.fb-scoreboard__score { text-align: center; }
+.fb-scoreboard__score strong { display: block; font-family: var(--fb-mono); font-size: 32px; line-height: 1; }
+.fb-scoreboard__score span { color: var(--fb-muted); font-family: var(--fb-mono); font-size: 13px; }
+.fb-commentary {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: auto;
+  min-height: 180px;
+  max-height: min(420px, 48vh);
+}
+.fb-commentary li {
+  display: grid;
+  grid-template-columns: 42px 1fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--fb-sunken);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.fb-commentary time { font-family: var(--fb-mono); color: var(--fb-dim); font-size: 12px; }
+.fb-commentary li.is-notable { background: rgba(255, 255, 255, 0.04); }
+.fb-commentary li.is-major { font-size: 16px; font-weight: 700; }
+.fb-commentary li.is-goal { background: color-mix(in srgb, var(--fb-warn) 22%, transparent); color: #fef3c7; }
+.fb-commentary li.is-red { background: color-mix(in srgb, var(--fb-bad) 24%, transparent); color: #ffe4e6; }
+.fb-commentary li.is-penalty { background: color-mix(in srgb, #f97316 24%, transparent); color: #ffedd5; }
+.fb-commentary li.is-injury { background: color-mix(in srgb, #38bdf8 18%, transparent); }
+
 /* ─── Responsive ──────────────────────────────────────────────────────── */
 
 @media (max-width: 820px) {

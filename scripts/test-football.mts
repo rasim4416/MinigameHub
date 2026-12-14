@@ -33,6 +33,7 @@ import {
   RETIREMENT_START_AGE,
   YOUTH_AGE,
   ageIn,
+  fullName,
   generatePlayer,
   retirementChance,
 } from "../client/src/components/minigames/Football/engine/players.ts";
@@ -44,10 +45,12 @@ import {
   userClubOf,
 } from "../client/src/components/minigames/Football/engine/world.ts";
 import { processSeasonEnd } from "../client/src/components/minigames/Football/engine/lifecycle.ts";
-import { advanceDay, advanceToNextMatch, buildSeasonCalendar, nextUserFixture } from "../client/src/components/minigames/Football/engine/calendar.ts";
+import { advanceDay, advanceToNextMatch, buildSeasonCalendar, clubSeasonLines, nextUserFixture } from "../client/src/components/minigames/Football/engine/calendar.ts";
 import { calendarDay, firstMatchDay, weekdayOf } from "../client/src/components/minigames/Football/engine/dates.ts";
 import { doubleRoundRobin } from "../client/src/components/minigames/Football/engine/fixtures.ts";
-import { simulateMatch } from "../client/src/components/minigames/Football/engine/matchSim.ts";
+import { narrate } from "../client/src/components/minigames/Football/engine/match/commentary.ts";
+import { HOME_BOOST, duelChance, freshnessOf, pickXI, playMatch, weatherFactor } from "../client/src/components/minigames/Football/engine/match/play.ts";
+import type { MatchAction } from "../client/src/components/minigames/Football/engine/match/types.ts";
 import { applyMovements, buildDivisionTable, divisionLegend } from "../client/src/components/minigames/Football/engine/standings.ts";
 import type { Attributes, Club, Country, MatchEvent, Nationality, Player, StandingRow, World } from "../client/src/components/minigames/Football/engine/types.ts";
 
@@ -569,6 +572,16 @@ assert.throws(() => doubleRoundRobin(["a", "b", "c"]), /even/);
   assert.equal(matchday.report.matches.length, 75, "every division plays on the shared match day");
   const mine = matchday.report.matches.filter((match) => match.homeClubId === career.userClubId || match.awayClubId === career.userClubId);
   assert.equal(mine.length, 1);
+  assert.ok(mine[0].commentary && mine[0].commentary.length > 2, "the user's match keeps its commentary");
+  const toldGoals = mine[0].commentary!.filter((line) => line.text.includes("GOOOL")).length;
+  assert.equal(toldGoals, mine[0].result.homeGoals + mine[0].result.awayGoals, "a goal line exists only for a goal");
+  const closing = mine[0].commentary![mine[0].commentary!.length - 1];
+  assert.equal(closing.homeGoals, mine[0].result.homeGoals);
+  assert.equal(closing.awayGoals, mine[0].result.awayGoals);
+  const otherMatch = matchday.report.matches.find((match) => match.eventId !== mine[0].eventId);
+  assert.equal(otherMatch?.commentary, null, "other fixtures are not narrated");
+  const stored = matchday.save.calendar.events.find((event) => event.kind === "match" && event.id === mine[0].eventId);
+  assert.ok(stored && stored.kind === "match" && stored.commentary && stored.commentary.length === mine[0].commentary!.length);
   const playedToday = matchday.save.calendar.events.filter((event) => event.day === firstMatchDay(2026));
   assert.ok(playedToday.length > 0 && playedToday.every((event) => event.status === "done" && event.kind === "match" && event.result));
   assert.ok(matchday.save.calendar.events.filter((event) => event.day !== firstMatchDay(2026)).every((event) => event.status === "pending"));
@@ -600,15 +613,12 @@ assert.throws(() => doubleRoundRobin(["a", "b", "c"]), /even/);
 }
 
 {
-  let homeGoals = 0;
-  let awayGoals = 0;
-  const rng = new Rng(hashSeed("home-advantage"));
-  for (let i = 0; i < 400; i++) {
-    const result = simulateMatch(rng, 60, 60);
-    homeGoals += result.homeGoals;
-    awayGoals += result.awayGoals;
-  }
-  assert.ok(homeGoals > awayGoals, `home sides outscore equals (${homeGoals} to ${awayGoals})`);
+  assert.ok(duelChance(80, 40) > duelChance(40, 80), "the stronger rating is the likelier one");
+  assert.ok(duelChance(80, 40) > 0.6 && duelChance(40, 80) < 0.4);
+  assert.ok(duelChance(50 * HOME_BOOST, 50) > duelChance(50, 50));
+  assert.ok(freshnessOf(90, 0, 70, 20) > freshnessOf(50, 70, 40, 80) * 1.15, "fatigue and condition change a rating");
+  assert.ok(weatherFactor("rain", "pass") < weatherFactor("clear", "pass"));
+  assert.equal(weatherFactor("clear", "shot"), 1);
 }
 
 function played(id: string, day: number, home: string, away: string, homeGoals: number, awayGoals: number): MatchEvent {
@@ -673,6 +683,9 @@ function played(id: string, day: number, home: string, away: string, homeGoals: 
     id,
     level: 40,
     identity: { name: id, shortName: id.toUpperCase(), countryId: "test", cityId: "x", colors: { primary: "#111", secondary: "#eee" }, pattern: "solid", founded: 1950 },
+    tactic: { pressing: 50, tempo: 50, width: 50, line: 50 },
+    cohesion: 60,
+    pitch: 50,
   });
   const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
   const clubs = Object.fromEntries(ids.map((id) => [id, stub(id)])) as Record<string, Club>;
@@ -721,7 +734,7 @@ function played(id: string, day: number, home: string, away: string, homeGoals: 
   const { calendar: _calendar, standings: _standings, ...rest } = current;
   const v2 = { ...rest, version: 2, date: { season: 2026, week: 4 } };
   const migrated = migrateSave(structuredClone(v2));
-  assert.equal(migrated.version, 3);
+  assert.equal(migrated.version, SAVE_VERSION);
   assert.equal(migrated.date.day, 0);
   assert.equal("week" in migrated.date, false);
   assert.deepEqual(migrated.calendar, current.calendar, "a phase 1 save grows the calendar of its existing world");
@@ -783,6 +796,226 @@ function played(id: string, day: number, home: string, away: string, homeGoals: 
   const home = divisionOf(save.world, save.userClubId)!;
   assert.ok(save.standings.tables[home.id].every((row) => row.played === 0 && row.zone === "safe"));
   assert.equal(buildSeasonCalendar(save.world, 2027).events.length, save.calendar.events.length);
+}
+
+{
+  const lines = clubSeasonLines(
+    {
+      endedSeason: 2026,
+      userPosition: 4,
+      userPoints: 40,
+      userDivisionId: "d",
+      userDivisionName: "Bölgesel Amatör Lig",
+      championClubId: "c9",
+      moves: [],
+      retirements: 39,
+      userRetirements: ["Emre Alkaya"],
+    },
+    "Bartın İdmanyurdu",
+    "Aydın Akınspor",
+    false,
+    "Liginde kaldı.",
+  );
+  const text = lines.join(" ");
+  assert.ok(text.includes("Bartın İdmanyurdu"));
+  assert.ok(text.includes("Emre Alkaya futbolu bıraktı."));
+  assert.equal(text.includes("16 yaş"), false);
+  assert.equal(text.includes("oyuncular geldi"), false);
+  assert.equal(text.includes("kulüp yükseldi"), false);
+  assert.equal(text.includes("39"), false);
+}
+
+function sampleAction(overrides: Partial<MatchAction>): MatchAction {
+  return {
+    minute: 18,
+    half: 1,
+    moveId: 3,
+    teamId: "home",
+    playerId: "scorer",
+    opponentId: "keeper",
+    zone: "box",
+    kind: "shot",
+    result: "goal",
+    contest: { attackStat: "finishing", attackRating: 72, defendStat: "reflexes", defendRating: 61, chance: 0.54 },
+    setupPlayerId: "passer",
+    penalty: false,
+    card: "none",
+    injury: null,
+    ...overrides,
+  };
+}
+
+{
+  const names: Record<string, string> = { scorer: "Ali Gol", passer: "Veli Pas", keeper: "Can Kale", fouler: "Emre Sert" };
+  const ctx = {
+    homeClubId: "home",
+    awayClubId: "away",
+    homeShort: "BAR",
+    awayShort: "AYD",
+    weather: "clear" as const,
+    nameOf: (id: string) => names[id] ?? "",
+  };
+  const pass = sampleAction({ playerId: "passer", opponentId: "fouler", kind: "pass", result: "kept", zone: "attack" });
+  const goal = sampleAction({});
+  const lines = narrate([pass, goal], new Rng(1), ctx);
+  const goalLine = lines.find((line) => line.tone === "goal");
+  assert.ok(goalLine);
+  assert.ok(goalLine.text.includes("Ali Gol"));
+  assert.ok(goalLine.text.includes("Veli Pas"), "the assist is the pass that happened");
+  assert.equal(lines.some((line) => line.text.includes("Hayalet")), false);
+  assert.equal(narrate([pass], new Rng(1), ctx).some((line) => line.text.includes("GOOOL")), false);
+
+  const wordings = new Set<string>();
+  for (let seed = 1; seed <= 24; seed++) {
+    const told = narrate([pass, goal], new Rng(seed), ctx).find((line) => line.tone === "goal");
+    if (told) wordings.add(told.text);
+  }
+  assert.ok(wordings.size >= 2, "one goal has more than one sentence");
+
+  const foul = sampleAction({
+    playerId: "fouler",
+    opponentId: "scorer",
+    kind: "foul",
+    result: "foul",
+    card: "yellow",
+    zone: "middle",
+    contest: { attackStat: "dribbling", attackRating: 60, defendStat: "composure", defendRating: 40, chance: 0.6 },
+  });
+  const yellow = narrate([foul], new Rng(2), ctx).find((line) => line.text.includes("Sarı kart"));
+  assert.ok(yellow && yellow.text.includes("Emre Sert"));
+  assert.equal(yellow.importance, "notable");
+
+  const red = narrate([sampleAction({ ...foul, card: "red", result: "foul" })], new Rng(3), ctx).find((line) => line.tone === "red");
+  assert.ok(red && red.importance === "major" && red.text.includes("KIRMIZI"));
+}
+
+{
+  const career = createCareer(baseInput(), { id: "engine", now: 8 });
+  const division = divisionOf(career.world, career.userClubId)!;
+  const opponentId = division.clubIds.find((id) => id !== career.userClubId)!;
+  const homeClub = career.world.clubs[career.userClubId];
+  const awayClub = career.world.clubs[opponentId];
+  const homeSquad = squadOf(career.world, career.userClubId);
+  const awaySquad = squadOf(career.world, opponentId);
+  const input = { homeClub, awayClub, homeSquad, awaySquad, day: 7, record: true };
+  const once = playMatch(new Rng(hashSeed("same")), input);
+  const twice = playMatch(new Rng(hashSeed("same")), input);
+  assert.deepEqual(once.result, twice.result);
+  assert.deepEqual(once.commentary, twice.commentary);
+  assert.deepEqual(once.weather, twice.weather);
+
+  const banned = homeSquad.find((player) => player.position !== "GK")!;
+  const bannedSquad = homeSquad.map((player) =>
+    player.id === banned.id ? { ...player, form: { ...player.form, banMatches: 1 } } : player,
+  );
+  const sat = playMatch(new Rng(4), { ...input, homeSquad: bannedSquad });
+  assert.equal(sat.homeXI.includes(banned.id), false, "a banned player misses the match");
+  assert.equal(sat.effects.find((effect) => effect.playerId === banned.id)?.form.banMatches, 0, "the ban is served");
+  const hurt = homeSquad.find((player) => player.position === "ST")!;
+  const hurtSquad = homeSquad.map((player) =>
+    player.id === hurt.id ? { ...player, form: { ...player.form, injuryDays: 12 } } : player,
+  );
+  assert.equal(pickXI(hurtSquad).some((player) => player.id === hurt.id), false);
+
+  let goals = 0;
+  let highest = 0;
+  let foundGoal = false;
+  let redMatch: ReturnType<typeof playMatch> | null = null;
+  for (let i = 0; i < 24; i++) {
+    const played = playMatch(new Rng(hashSeed(`batch-${i}`)), { ...input, day: 40 + i });
+    const total = played.result.homeGoals + played.result.awayGoals;
+    goals += total;
+    highest = Math.max(highest, played.result.homeGoals, played.result.awayGoals);
+    assert.equal(played.commentary.filter((line) => line.text.includes("GOOOL")).length, total);
+    const squadNames = new Set([...homeSquad, ...awaySquad].map(fullName));
+    for (const line of played.commentary) {
+      if (!line.text.includes("GOOOL") && line.tone !== "goal") continue;
+      const named = [...squadNames].filter((name) => line.text.includes(name));
+      assert.ok(named.length > 0, line.text);
+    }
+    const goalLines = played.commentary.filter((line) => line.tone === "goal");
+    const scored = played.actions.filter((action) => action.result === "goal");
+    scored.forEach((goal, goalIndex) => {
+      foundGoal = true;
+      assert.ok(goal.contest);
+      assert.equal(goal.contest!.chance, duelChance(goal.contest!.attackRating, goal.contest!.defendRating));
+      assert.ok(
+        goal.contest!.defendStat === "reflexes" || goal.contest!.defendStat === "oneOnOnes" || goal.contest!.defendStat === "gkPositioning",
+        "the finish is a contest with the keeper",
+      );
+      const move = played.actions.filter((action) => action.moveId === goal.moveId && action.half === goal.half && played.actions.indexOf(action) <= played.actions.indexOf(goal));
+      assert.equal(move[move.length - 1], goal);
+      const scorerName = fullName([...homeSquad, ...awaySquad].find((player) => player.id === goal.playerId)!);
+      const told = goalLines[goalIndex];
+      assert.ok(told && told.text.includes(scorerName), told?.text ?? "missing goal line");
+      if (!goal.penalty) {
+        const assist = move.filter((action) => action !== goal && action.teamId === goal.teamId && action.result === "kept" && action.playerId !== goal.playerId && (action.kind === "pass" || action.kind === "long" || action.kind === "cross")).at(-1);
+        if (assist) {
+          const assistName = fullName([...homeSquad, ...awaySquad].find((player) => player.id === assist.playerId)!);
+          assert.ok(told.text.includes(assistName), `${told.text} should name ${assistName}`);
+        }
+      }
+    });
+    if (!redMatch && played.actions.some((action) => action.card === "red" || action.card === "second-yellow")) redMatch = played;
+  }
+  assert.ok(foundGoal, "a goal turned up");
+  assert.ok(highest <= 9, `scoreline stayed plausible (${highest})`);
+  assert.ok(goals / 24 > 0.6 && goals / 24 < 6, `goals per match ${ (goals / 24).toFixed(2) }`);
+
+  const paint = (squad: Player[], value: number, tag: string): Player[] =>
+    squad.map((player) => ({
+      ...player,
+      id: `${tag}-${player.id}`,
+      attributes: Object.fromEntries(ALL_STATS.map((id) => [id, value])) as Attributes,
+      form: { condition: 90, fatigue: 0, morale: 60, injuryDays: 0, banMatches: 0 },
+    }));
+  let strongGoals = 0;
+  let weakGoals = 0;
+  for (let i = 0; i < 12; i++) {
+    const played = playMatch(new Rng(hashSeed(`gap-${i}`)), {
+      ...input,
+      homeSquad: paint(homeSquad, 86, "s"),
+      awaySquad: paint(awaySquad, 32, "w"),
+      record: false,
+    });
+    strongGoals += played.result.homeGoals;
+    weakGoals += played.result.awayGoals;
+  }
+  assert.ok(strongGoals > weakGoals * 1.8, `attributes decide matches (${strongGoals} to ${weakGoals})`);
+
+  if (!redMatch) {
+    for (let i = 0; i < 80 && !redMatch; i++) {
+      const played = playMatch(new Rng(hashSeed(`card-${i}`)), { ...input, record: true, day: 20 });
+      if (played.actions.some((action) => action.card === "red" || action.card === "second-yellow")) redMatch = played;
+    }
+  }
+  assert.ok(redMatch, "a red card showed up");
+  const index = redMatch.actions.findIndex((action) => action.card === "red" || action.card === "second-yellow");
+  const card = redMatch.actions[index];
+  assert.equal(redMatch.actions.slice(index + 1).some((action) => action.playerId === card.playerId), false, "a red card takes the player off");
+  assert.ok((redMatch.effects.find((effect) => effect.playerId === card.playerId)?.form.banMatches ?? 0) >= 1);
+  const left = new Set(redMatch.actions.slice(index + 1).filter((action) => action.teamId === card.teamId).map((action) => action.playerId));
+  assert.ok(left.size <= 10, "the side plays on with ten");
+}
+
+{
+  const current = createCareer(baseInput(), { id: "v3", now: 11 });
+  const stripped = structuredClone(current);
+  stripped.version = 3;
+  for (const player of Object.values(stripped.world.players)) delete (player as { form?: unknown }).form;
+  for (const club of Object.values(stripped.world.clubs)) {
+    delete (club as { tactic?: unknown }).tactic;
+    delete (club as { cohesion?: unknown }).cohesion;
+    delete (club as { pitch?: unknown }).pitch;
+  }
+  const migrated = migrateSave(structuredClone(stripped));
+  assert.equal(migrated.version, SAVE_VERSION);
+  assert.equal(migrated.rngState, current.rngState, "filling fitness does not draw the career rng");
+  const sampleId = Object.keys(current.world.players)[0];
+  assert.deepEqual(migrated.world.players[sampleId].attributes, current.world.players[sampleId].attributes);
+  assert.ok(migrated.world.players[sampleId].form);
+  assert.ok(migrated.world.clubs[current.userClubId].tactic);
+  assert.deepEqual(migrateSave(structuredClone(stripped)), migrated, "v3 migration is deterministic");
 }
 
 console.log("football: all tests passed");

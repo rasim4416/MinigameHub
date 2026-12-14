@@ -1,12 +1,13 @@
 import { findCountry } from "./data/countries";
 import { matchDayForRound, ROUND_GAP_DAYS } from "./dates";
+import { applyEffects, recoverOneDay } from "./form";
 import { doubleRoundRobin } from "./fixtures";
 import { processSeasonEnd } from "./lifecycle";
-import { simulateMatch } from "./matchSim";
+import { playMatch } from "./match/play";
 import { Rng } from "./rng";
 import { applyMovements, standingsFromEvents, type ClubMove } from "./standings";
-import type { Calendar, CalendarEvent, CareerSave, GameDate, MatchEvent, MatchResult, Standings, World } from "./types";
-import { divisionOf, squadOf, teamStrength } from "./world";
+import type { Calendar, CalendarEvent, CareerSave, CommentaryLine, GameDate, MatchEvent, MatchResult, Standings, Weather, World } from "./types";
+import { divisionOf, squadOf } from "./world";
 
 export interface PlayedMatch {
   eventId: string;
@@ -15,6 +16,9 @@ export interface PlayedMatch {
   homeClubId: string;
   awayClubId: string;
   result: MatchResult;
+  /** Set for the user's match. Other scores stay on the table and are not narrated. */
+  commentary: CommentaryLine[] | null;
+  weather: Weather | null;
 }
 
 export interface SeasonRecap {
@@ -25,7 +29,31 @@ export interface SeasonRecap {
   userDivisionName: string;
   championClubId: string;
   moves: ClubMove[];
+  /** Every retirement in the country. Kept for the season check; the desk only names the user's own. */
   retirements: number;
+  userRetirements: string[];
+}
+
+/** The season note the desk shows. Only the user's finish, their champion and their own retirements. */
+export function clubSeasonLines(
+  recap: SeasonRecap,
+  clubName: string,
+  championName: string | null,
+  userIsChampion: boolean,
+  ending: string,
+): string[] {
+  const lines = [
+    `${clubName}, ${recap.userDivisionName} sezonunu ${recap.userPosition}. sırada ve ${recap.userPoints} puanla bitirdi. ${ending}`,
+  ];
+  if (championName) {
+    lines.push(
+      userIsChampion
+        ? `${recap.userDivisionName} şampiyonu: ${championName} — şampiyon sensin.`
+        : `${recap.userDivisionName} şampiyonu: ${championName}.`,
+    );
+  }
+  for (const name of recap.userRetirements) lines.push(`${name} futbolu bıraktı.`);
+  return lines;
 }
 
 export interface DayReport {
@@ -116,35 +144,47 @@ export function advanceDay(save: CareerSave): { save: CareerSave; report: DayRep
   const country = findCountry(save.world.countryId);
   if (!country) throw new Error(`Unknown country ${save.world.countryId}.`);
 
-  // 3 and 4. Play the fixtures and keep the scores.
+  // 3 and 4. Play the fixtures and keep the scores. Fitness has already moved on a day.
   const rng = new Rng(save.rngState);
+  let world: World = recoverOneDay(save.world);
   const scores = new Map<string, MatchResult>();
+  const extras = new Map<string, { commentary: CommentaryLine[] | null; weather: Weather | null }>();
   const played: PlayedMatch[] = [];
   for (const match of matches) {
-    const result = simulateMatch(
-      rng.fork(match.id),
-      teamStrength(squadOf(save.world, match.homeClubId)),
-      teamStrength(squadOf(save.world, match.awayClubId)),
-    );
-    scores.set(match.id, result);
+    const userMatch = match.homeClubId === save.userClubId || match.awayClubId === save.userClubId;
+    const outcome = playMatch(rng.fork(match.id), {
+      homeClub: world.clubs[match.homeClubId],
+      awayClub: world.clubs[match.awayClubId],
+      homeSquad: squadOf(world, match.homeClubId),
+      awaySquad: squadOf(world, match.awayClubId),
+      day: date.day,
+      record: userMatch,
+    });
+    world = applyEffects(world, outcome.effects);
+    scores.set(match.id, outcome.result);
+    const commentary = userMatch ? outcome.commentary : null;
+    const weather = userMatch ? outcome.weather : null;
+    extras.set(match.id, { commentary, weather });
     played.push({
       eventId: match.id,
       divisionId: match.divisionId,
       round: match.round,
       homeClubId: match.homeClubId,
       awayClubId: match.awayClubId,
-      result,
+      result: outcome.result,
+      commentary,
+      weather,
     });
   }
 
   let events: CalendarEvent[] = save.calendar.events.map((event) => {
     const result = scores.get(event.id);
     if (!result || event.kind !== "match") return event;
-    return { ...event, result };
+    const extra = extras.get(event.id);
+    return { ...event, result, commentary: extra?.commentary ?? null, weather: extra?.weather ?? null };
   });
 
   // 5. Tables follow the stored scores, including today's.
-  let world: World = save.world;
   let standings: Standings = standingsFromEvents(world, events, country);
   let finalDate = date;
   let recap: SeasonRecap | null = null;
@@ -175,6 +215,7 @@ export function advanceDay(save: CareerSave): { save: CareerSave; report: DayRep
       championClubId: table?.[0]?.clubId ?? "",
       moves: moved.moves,
       retirements: retired.retirements.length,
+      userRetirements: retired.retirements.filter((item) => item.clubId === save.userClubId).map((item) => item.name),
     };
   } else {
     // 6. Mark today's events done.
