@@ -70,7 +70,7 @@ A React-based minigame hub with a 4x4 grid menu. Each game is a self-contained c
 - **Questions**: `server/sicmik/questions/` — `index.ts` lists the categories (Genel Kültür, Coğrafya, Spor, Tıp; "Karışık" is added by the server) and builds ids; one file per category (`genel-kultur.ts`, `cografya.ts`, `spor.ts`, `tip.ts`) holds `{ prompt, answer, alternatives? }` entries. `alternatives` are other ways to write the real answer (players can't submit those either). Write foreign words with a capital I in lowercase ("isaac newton", "faktör viii"), since Turkish lowercasing turns I into ı.
 - Tests: `npx tsx scripts/test-sicmik.mts` (rules, answer matching, question bank checks, the reveal timeline, plus a full multi-client protocol run)
 
-### Football (`football`) — Phases 0–2 (skeleton, world, calendar) COMPLETE
+### Football (`football`) — Phases 0–3a (skeleton, world, calendar, match engine) COMPLETE
 - Single-player, data-driven club management game in Turkish: the player is both chairman and head coach of a small club and climbs a fictional country's 5-tier pyramid (Bölgesel Amatör Lig → 3. Lig → 2. Lig → 1. Lig → Süper Lig) towards the Champions League
 - Runs fully in the browser; `GameArea.tsx` loads it with `React.lazy`, so its code is a separate chunk fetched only when the game is opened
 - `engine/` is pure TypeScript (no React) so seasons can be simulated headless:
@@ -83,14 +83,16 @@ A React-based minigame hub with a 4x4 grid menu. Each game is a self-contained c
   - `players.ts`: player generation (position stat profiles, age curve, potential) and `retirementChance` (from 33, rising every year: 10%, 18%, 28%, 42%, 60%, 80%, certain from 39)
   - `world.ts`: `generateWorld` builds every division, club and 22-man squad; the user's club takes a slot in the bottom tier. Helpers: `squadOf`, `divisionOf`, `teamStrength` (best keeper + ten best outfielders), `userClubOf`
   - `lifecycle.ts`: `processSeasonEnd` retires players and replaces each with a 16-year-old of the same position at the same club, so the pool size stays constant. The calendar calls it when a season rolls
-  - `dates.ts`, `fixtures.ts`, `calendar.ts`: the clock. A season day is an index from 1 August. `advanceDay` moves the date one day, runs that day's events, stores match scores, rebuilds standings and marks the events done. Seasons roll on a `season_end` event (promotion, relegation, retirements, next calendar). New systems add a calendar event kind instead of a second clock
-  - `matchSim.ts`: strength-based scoreline used until the match engine exists. The calendar calls this one function
+  - `dates.ts`, `fixtures.ts`, `calendar.ts`: the clock. A season day is an index from 1 August. `advanceDay` moves the date one day, lets fitness recover, runs that day's events, stores match scores, rebuilds standings and marks the events done. Seasons roll on a `season_end` event (promotion, relegation, retirements, next calendar). The desk only talks about the user's club
+  - `form.ts`: tactics, cohesion, pitch, condition, fatigue, morale, injuries and bans. A day of rest is silent. A red card is a one-match ban
+  - `match/play.ts`: the match. Possession, a choice (pass, dribble, long ball, cross, shot), the opponent's reaction, then a roll on `attack / (attack + defend)`. Ratings include the attributes, position, tactic, cohesion, fitness, morale, the opponent's plan, home advantage, pitch and weather. A goal keeps the move that led to it and the keeper contest
+  - `match/commentary.ts`: Turkish templates. Several wordings per event, player names, and nothing that did not happen. Goals, penalties, red cards and serious injuries are marked major. Only the user's match is stored
   - `standings.ts`: tables with last-5 form, home and away records, title race (Şampiyon / Lider / Yarışta / Elendi) and promotion/relegation zones. Tie-break is points, goal difference, goals scored, then name. Movement rules on each tier keep every division the same size
   - `newCareer.ts`: new-career validation, difficulties (starting balance; the user's club starts 3 above/below its tier level on easy/hard), random club identity, `createCareer`
-  - `saveFormat.ts`: `SAVE_VERSION` (3), `migrateSave` (v1 → v2 generates the world; v2 → v3 adds the calendar and standings), `toMeta`
+  - `saveFormat.ts`: `SAVE_VERSION` (4), `migrateSave` (v1 → v2 generates the world; v2 → v3 adds the calendar; v3 → v4 adds fitness, tactics and pitch without touching the career rng), `toMeta`
 - Saves live in IndexedDB (`store/db.ts`, database `football`): `saves` holds full careers (the world plus one season of fixtures), `meta` holds the small summaries the career list reads
-- UI: `FootballGame.tsx` (HUD, screen switching, overlay root), `ui/TitleScreen` (career list), `ui/NewCareerWizard` (club, colours/crest, difficulty/seed), `ui/CareerDashboard` (the day clock, Genel Bakış, Kadro, Lig, Takvim), `ui/SquadView`, `ui/PlayerModal`, `ui/LeagueView` (pyramid and standings), `ui/CalendarView`, `ui/SeasonRecap`, `ui/Crest`, `ui/Overlay`; styles in `football.css` (`fb-` prefix)
-- Roadmap: match engine with live commentary and 2D pitch → squad/tactics/training → finances and facilities → transfers and youth → domestic cup and Champions League → polish and balance
+- UI: `FootballGame.tsx` (HUD, screen switching, overlay root), `ui/TitleScreen` (career list), `ui/NewCareerWizard` (club, colours/crest, difficulty/seed), `ui/CareerDashboard` (the day clock, Genel Bakış, Kadro, Lig, Takvim), `ui/MatchPlayback` (the user's match, line by line, with skip), `ui/SquadView`, `ui/PlayerModal`, `ui/LeagueView` (pyramid and standings), `ui/CalendarView`, `ui/SeasonRecap`, `ui/Crest`, `ui/Overlay`; styles in `football.css` (`fb-` prefix)
+- Roadmap: 2D pitch → in-match changes (tactics and substitutions) → squad/tactics/training → finances and facilities → transfers and youth → domestic cup and Champions League → polish and balance
 - Tests: `npx tsx scripts/test-football.mts`
 
 ## Adding a New Game

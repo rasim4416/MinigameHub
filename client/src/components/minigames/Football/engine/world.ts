@@ -1,9 +1,10 @@
 import { CLUB_COLORS, CLUB_NAME_TEMPLATES, CREST_PATTERNS } from "./data/clubStyle";
 import { SQUAD_TEMPLATE } from "./data/positions";
+import { freshTactic, pitchForLevel } from "./form";
 import { nameKey, suggestShortName } from "./naming";
 import { ageIn, generatePlayer } from "./players";
 import type { Rng } from "./rng";
-import { overall } from "./stats";
+import { clampStat, overall } from "./stats";
 import type { CareerSave, Club, ClubIdentity, Country, Difficulty, Division, Player, World } from "./types";
 
 /** How far the user's club sits from its tier's level at the start of a career. */
@@ -87,9 +88,15 @@ export function generateWorld(rng: Rng, opts: WorldOptions): { world: World; use
       const division: Division = { id: `d${tierIndex + 1}-${groupIndex + 1}`, tier: tierIndex + 1, name: groupName, clubIds: [] };
       for (let slot = 0; slot < tier.clubsPerGroup; slot++) {
         const isUser = tierIndex === bottom && groupIndex === 0 && slot === 0;
-        const club: Club = isUser
-          ? { id: `c${nextId++}`, identity: { ...opts.userClub }, level: tier.level + USER_LEVEL_OFFSET[opts.difficulty] }
-          : { id: `c${nextId++}`, identity: aiIdentity(tierIndex), level: Math.round(tier.level + rng.normal(0, 3)) };
+        const level = isUser ? tier.level + USER_LEVEL_OFFSET[opts.difficulty] : Math.round(tier.level + rng.normal(0, 3));
+        const club: Club = {
+          id: `c${nextId++}`,
+          identity: isUser ? { ...opts.userClub } : aiIdentity(tierIndex),
+          level,
+          tactic: freshTactic(rng),
+          cohesion: clampStat(rng.normal(62, 7)),
+          pitch: pitchForLevel(level),
+        };
         if (isUser) userClubId = club.id;
         clubs[club.id] = club;
         division.clubIds.push(club.id);

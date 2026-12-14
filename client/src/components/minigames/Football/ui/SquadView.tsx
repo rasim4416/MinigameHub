@@ -105,6 +105,8 @@ export default function SquadView({ world, clubId, season }: { world: World; clu
                   <span className="fb-table__name">
                     <NationBadge code={r.player.nationality} />
                     {fullName(r.player)}
+                    {r.player.form.injuryDays > 0 && <span className="fb-tag">Sakat</span>}
+                    {r.player.form.injuryDays <= 0 && r.player.form.banMatches > 0 && <span className="fb-tag is-warn">Cezalı</span>}
                   </span>
                 </td>
                 <td>{r.age}</td>

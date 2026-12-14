@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { clubSeasonLines } from "../engine/calendar";
 import { seasonLabel } from "../engine/newCareer";
 import type { CareerSave } from "../engine/types";
 import { useFootball } from "../store/useFootball";
@@ -23,31 +24,20 @@ export default function SeasonRecap({ career }: { career: CareerSave }) {
   const champion = career.world.clubs[recap.championClubId];
   const move = recap.moves.find((item) => item.clubId === career.userClubId);
   const destination = move ? career.world.divisions.find((division) => division.id === move.toDivisionId)?.name : null;
-  const promoted = recap.moves.filter((item) => item.direction === "promoted").length;
-  const relegated = recap.moves.filter((item) => item.direction === "relegated").length;
 
   let ending = "Liginde kaldı.";
   if (move?.direction === "promoted" && destination) ending = `${destination} grubuna yükseldi.`;
   if (move?.direction === "relegated" && destination) ending = `${destination} grubuna düştü.`;
 
+  const lines = clubSeasonLines(recap, club.identity.name, champion?.identity.name ?? null, champion?.id === career.userClubId, ending);
+
   return (
     <Overlay labelledBy="fb-recap-title" onBackdropClick={dismiss}>
       <div className="fb-modal fb-recap" onClick={(event) => event.stopPropagation()}>
         <h3 id="fb-recap-title">{seasonLabel(recap.endedSeason)} sezonu kapandı</h3>
-        <p>
-          {club.identity.name}, {recap.userDivisionName} sezonunu {recap.userPosition}. sırada ve {recap.userPoints} puanla
-          bitirdi. {ending}
-        </p>
-        {champion && (
-          <p>
-            {recap.userDivisionName} şampiyonu: <strong>{champion.identity.name}</strong>
-            {champion.id === career.userClubId ? " — şampiyon sensin." : "."}
-          </p>
-        )}
-        <p>
-          {promoted} kulüp yükseldi, {relegated} kulüp düştü. {recap.retirements} oyuncu futbolu bıraktı; yerlerine 16
-          yaşında oyuncular geldi.
-        </p>
+        {lines.map((line, index) => (
+          <p key={`${index}-${line}`}>{line}</p>
+        ))}
         <div className="fb-modal__actions">
           <button type="button" className="fb-btn fb-btn--primary" onClick={dismiss}>
             Yeni sezona geç

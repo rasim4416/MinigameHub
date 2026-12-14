@@ -12,6 +12,7 @@ import CalendarView from "./CalendarView";
 import Crest from "./Crest";
 import { formatMoney } from "./format";
 import LeagueView from "./LeagueView";
+import MatchPlayback from "./MatchPlayback";
 import SeasonRecap from "./SeasonRecap";
 import SquadView from "./SquadView";
 import { FormPips } from "./StandingsTable";
@@ -38,10 +39,14 @@ export default function CareerDashboard({ career }: { career: CareerSave }) {
   const division = divisionOf(world, career.userClubId);
   const season = career.date.season;
   const row = division ? career.standings.tables[division.id]?.find((item) => item.clubId === career.userClubId) : undefined;
+  const matchOpen = useFootball((state) => state.matchOpen);
+  const liveMatch = useFootball((state) => state.liveMatch);
+  const closeMatch = useFootball((state) => state.closeMatch);
 
   return (
     <div className="fb-screen fb-dashboard">
       <SeasonRecap career={career} />
+      {matchOpen && liveMatch && <MatchPlayback key={liveMatch.eventId} career={career} match={liveMatch} onClose={closeMatch} />}
       <section
         className="fb-club-banner"
         style={{ "--fb-club-a": club.colors.primary, "--fb-club-b": club.colors.secondary } as CSSProperties}
@@ -149,26 +154,28 @@ function TimeBar({ career }: { career: CareerSave }) {
 
 function DayStrip({ career }: { career: CareerSave }) {
   const report = useFootball((state) => state.lastReport);
+  const openMatch = useFootball((state) => state.openMatch);
   if (!report || report.season || report.date.season !== career.date.season || report.date.day !== career.date.day) return null;
 
-  const divisionId = divisionOf(career.world, career.userClubId)?.id;
-  const divisionMatches = report.matches.filter((match) => match.divisionId === divisionId);
-  const elsewhere = report.matches.length - divisionMatches.length;
-  if (report.matches.length === 0) {
-    return <p className="fb-note">Sakin bir gün. Antrenman, transfer ve tesis işleri ileride bu günlere bağlanacak.</p>;
+  const mine = report.matches.find((match) => involves(match, career.userClubId));
+  if (!mine) {
+    if (report.matches.length === 0) return <p className="fb-note">Bugün maçın yok.</p>;
+    return null;
   }
 
   return (
-    <section className="fb-card fb-results" aria-label="Günün maçları">
-      <h3>Günün sonuçları</h3>
+    <section className="fb-card fb-results" aria-label="Maç sonucu">
+      <h3>Maç sonucu</h3>
       <ul>
-        {divisionMatches.map((match) => (
-          <li key={match.eventId} className={involves(match, career.userClubId) ? "is-user" : undefined}>
-            <Score match={match} career={career} />
-          </li>
-        ))}
+        <li className="is-user">
+          <Score match={mine} career={career} />
+        </li>
       </ul>
-      {elsewhere > 0 && <p className="fb-dim">Diğer liglerde {elsewhere} maç daha oynandı.</p>}
+      {mine.commentary && mine.commentary.length > 0 && (
+        <button type="button" className="fb-btn" onClick={() => openMatch(mine)}>
+          Anlatımı aç
+        </button>
+      )}
     </section>
   );
 }
@@ -280,10 +287,6 @@ function Overview({ career }: { career: CareerSave }) {
             <dd className="fb-mono">{career.seed}</dd>
           </div>
         </dl>
-        <p className="fb-note">
-          Günü ilerlet, tarihi bir gün alır ve o günün olaylarını çalıştırır. Maç gününde fikstür oynanır, skorlar kaydolur,
-          puan tablosu güncellenir.
-        </p>
       </section>
     </div>
   );

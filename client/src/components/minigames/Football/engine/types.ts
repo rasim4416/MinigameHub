@@ -89,11 +89,42 @@ export interface ClubIdentity {
   founded: number;
 }
 
+/** How the side tries to play. Each axis is 1–100. Edited in a later phase; the engine reads it now. */
+export interface Tactic {
+  /** How hard the team steps onto the opponent. */
+  pressing: number;
+  /** How quickly the ball is moved forward. */
+  tempo: number;
+  /** How much of the play goes through the wings. */
+  width: number;
+  /** How high the defensive line holds. */
+  line: number;
+}
+
 export interface Club {
   id: string;
   identity: ClubIdentity;
   /** Typical overall of the players this club produces; youth intake is drawn around it. */
   level: number;
+  tactic: Tactic;
+  /** 1–100. How well the squad understands each other. Passes lean on this. */
+  cohesion: number;
+  /** 1–100. The home pitch. A poor surface makes the first touch and the pass less sure. */
+  pitch: number;
+}
+
+/** Condition that carries from match to match. The engine reads it; the squad shows an injury or a ban. */
+export interface PlayerForm {
+  /** 1–100 freshness. */
+  condition: number;
+  /** 0–100 tiredness. A hard match leaves some of it for the next one. */
+  fatigue: number;
+  /** 1–100. Confidence, including decisions under pressure. */
+  morale: number;
+  /** Days until the player can be picked again. */
+  injuryDays: number;
+  /** Matches left to sit out after a red card. */
+  banMatches: number;
 }
 
 export interface Player {
@@ -107,6 +138,21 @@ export interface Player {
   /** Overall the player can grow towards (1–100). */
   potential: number;
   clubId: string | null;
+  form: PlayerForm;
+}
+
+export type Weather = "clear" | "rain" | "wind" | "snow";
+
+export type CommentaryTone = "normal" | "goal" | "red" | "penalty" | "injury";
+
+/** One sentence the ticker can show. Written when the match is played, so a reload repeats the same text. */
+export interface CommentaryLine {
+  minute: number;
+  text: string;
+  importance: "note" | "notable" | "major";
+  tone: CommentaryTone;
+  homeGoals: number;
+  awayGoals: number;
 }
 
 export interface Division {
@@ -160,6 +206,9 @@ export interface MatchEvent extends ScheduledEvent {
   homeClubId: string;
   awayClubId: string;
   result: MatchResult | null;
+  /** The user's match only. Other fixtures keep the score and leave this empty. */
+  commentary?: CommentaryLine[] | null;
+  weather?: Weather | null;
 }
 
 export interface SeasonEndEvent extends ScheduledEvent {
