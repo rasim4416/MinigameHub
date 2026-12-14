@@ -17,9 +17,10 @@ export interface SeasonEndResult {
 }
 
 /**
- * End-of-season player turnover. From 33 every player may retire, with odds
- * that grow each year; a retired player leaves the pool and a 16-year-old of
- * the same position is spawned at his club, so squad sizes stay constant.
+ * End-of-season player turnover, run by the calendar when the season rolls.
+ * From 33 every player may retire, with odds that grow each year; a retired
+ * player leaves the pool and a 16-year-old of the same position is spawned at
+ * his club, so squad sizes stay constant.
  */
 export function processSeasonEnd(world: World, country: Country, endedSeason: number, rng: Rng): SeasonEndResult {
   const players: Record<string, Player> = { ...world.players };

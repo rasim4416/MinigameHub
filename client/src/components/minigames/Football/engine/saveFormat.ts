@@ -1,9 +1,11 @@
+import { buildSeasonCalendar } from "./calendar";
 import { ANADOLU, findCountry } from "./data/countries";
 import { Rng } from "./rng";
-import type { CareerMeta, CareerSave, ClubIdentity, Difficulty, GameDate } from "./types";
+import { standingsFromEvents } from "./standings";
+import type { CareerMeta, CareerSave, ClubIdentity, Difficulty, GameDate, World } from "./types";
 import { generateWorld } from "./world";
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 type AnySave = Record<string, unknown> & { version: number };
 
@@ -29,6 +31,19 @@ const MIGRATIONS: Record<number, (save: AnySave) => AnySave> = {
     });
     return { ...rest, rngState: rng.state, world, userClubId };
   },
+  /** v2 had a world but no clock. v3 schedules the season and starts on opening day. */
+  2: (save) => {
+    const date = save.date as { season: number };
+    const world = save.world as World;
+    const country = findCountry(world.countryId) ?? ANADOLU;
+    const calendar = buildSeasonCalendar(world, date.season);
+    return {
+      ...save,
+      date: { season: date.season, day: 0 },
+      calendar,
+      standings: standingsFromEvents(world, calendar.events, country),
+    };
+  },
 };
 
 export class SaveFormatError extends Error {
@@ -44,6 +59,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function assertCurrentShape(save: AnySave): asserts save is AnySave & CareerSave {
   const world = save.world;
+  const date = save.date;
+  const calendar = save.calendar;
+  const standings = save.standings;
   const ok =
     typeof save.id === "string" &&
     typeof save.seed === "string" &&
@@ -57,7 +75,13 @@ function assertCurrentShape(save: AnySave): asserts save is AnySave & CareerSave
     isObject(world.players) &&
     Array.isArray(world.divisions) &&
     isObject(world.clubs[save.userClubId]) &&
-    isObject(save.date) &&
+    isObject(date) &&
+    typeof date.season === "number" &&
+    typeof date.day === "number" &&
+    isObject(calendar) &&
+    Array.isArray(calendar.events) &&
+    isObject(standings) &&
+    isObject(standings.tables) &&
     isObject(save.finances);
   if (!ok) throw new SaveFormatError("Kayıt dosyası bozuk görünüyor.");
 }

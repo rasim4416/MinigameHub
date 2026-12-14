@@ -44,7 +44,12 @@ import {
   userClubOf,
 } from "../client/src/components/minigames/Football/engine/world.ts";
 import { processSeasonEnd } from "../client/src/components/minigames/Football/engine/lifecycle.ts";
-import type { Attributes, Nationality, Player } from "../client/src/components/minigames/Football/engine/types.ts";
+import { advanceDay, advanceToNextMatch, buildSeasonCalendar, nextUserFixture } from "../client/src/components/minigames/Football/engine/calendar.ts";
+import { calendarDay, firstMatchDay, weekdayOf } from "../client/src/components/minigames/Football/engine/dates.ts";
+import { doubleRoundRobin } from "../client/src/components/minigames/Football/engine/fixtures.ts";
+import { simulateMatch } from "../client/src/components/minigames/Football/engine/matchSim.ts";
+import { applyMovements, buildDivisionTable, divisionLegend } from "../client/src/components/minigames/Football/engine/standings.ts";
+import type { Attributes, Club, Country, MatchEvent, Nationality, Player, StandingRow, World } from "../client/src/components/minigames/Football/engine/types.ts";
 
 // ─── RNG ─────────────────────────────────────────────────────────────────────
 
@@ -481,6 +486,303 @@ function baseClubIdentity() {
   assert.equal(toMeta(migrated).club.name, "Kars Atletik");
 
   assert.throws(() => migrateSave({ ...v1, club: undefined }), SaveFormatError, "unmigratable v1 saves fail cleanly");
+  assert.equal(migrated.date.day, 0);
+  assert.equal("week" in migrated.date, false);
+  assert.ok(migrated.calendar.events.some((event) => event.kind === "season_end"));
+  assert.equal(migrated.standings.tables[divisionOf(migrated.world, migrated.userClubId)!.id].length, 14);
+}
+
+// ─── Calendar, fixtures, standings ───────────────────────────────────────────
+
+assert.equal(weekdayOf(2026, 1, 1), 4, "1 Jan 2026 is a Thursday");
+assert.equal(weekdayOf(2026, 8, 1), 6, "1 Aug 2026 is a Saturday");
+{
+  const opening = calendarDay({ season: 2026, day: 0 });
+  assert.deepEqual({ year: opening.year, month: opening.month, day: opening.day, weekday: opening.weekday }, { year: 2026, month: 8, day: 1, weekday: 6 });
+  const september = calendarDay({ season: 2026, day: 31 });
+  assert.equal(september.month, 9);
+  assert.equal(september.day, 1);
+  assert.equal(firstMatchDay(2026), 7, "first match is a week after opening Saturday");
+}
+
+function assertRoundRobin(ids: string[]) {
+  const fixtures = doubleRoundRobin(ids);
+  const rounds = ids.length * 2 - 2;
+  assert.equal(fixtures.length, rounds * (ids.length / 2), `${ids.length} clubs`);
+  const seen = new Set<string>();
+  const homes = new Map(ids.map((id) => [id, 0]));
+  const aways = new Map(ids.map((id) => [id, 0]));
+  for (let round = 1; round <= rounds; round++) {
+    const playing = new Set<string>();
+    for (const fixture of fixtures.filter((item) => item.round === round)) {
+      assert.equal(playing.has(fixture.homeClubId) || playing.has(fixture.awayClubId), false);
+      playing.add(fixture.homeClubId);
+      playing.add(fixture.awayClubId);
+      const key = [fixture.homeClubId, fixture.awayClubId].sort().join("-") + (fixture.homeClubId < fixture.awayClubId ? "" : "");
+      const directed = `${fixture.homeClubId}>${fixture.awayClubId}`;
+      assert.equal(seen.has(directed), false, directed);
+      seen.add(directed);
+      homes.set(fixture.homeClubId, (homes.get(fixture.homeClubId) ?? 0) + 1);
+      aways.set(fixture.awayClubId, (aways.get(fixture.awayClubId) ?? 0) + 1);
+      void key;
+    }
+    assert.equal(playing.size, ids.length, `round ${round} includes everyone`);
+  }
+  for (const id of ids) {
+    assert.equal(homes.get(id), ids.length - 1, `${id} home games`);
+    assert.equal(aways.get(id), ids.length - 1, `${id} away games`);
+  }
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      assert.ok(seen.has(`${ids[i]}>${ids[j]}`) && seen.has(`${ids[j]}>${ids[i]}`));
+    }
+  }
+}
+assertRoundRobin(["a", "b", "c", "d"]);
+assertRoundRobin(Array.from({ length: 14 }, (_, i) => `c${i}`));
+assertRoundRobin(Array.from({ length: 18 }, (_, i) => `c${i}`));
+assert.throws(() => doubleRoundRobin(["a", "b", "c"]), /even/);
+
+{
+  const career = createCareer(baseInput(), { id: "cal", now: 1 });
+  const again = createCareer(baseInput(), { id: "cal-2", now: 2 });
+  assert.deepEqual(again.calendar, career.calendar, "same seed, same calendar");
+  assert.deepEqual(again.standings, career.standings);
+  assert.equal(career.date.day, 0);
+  assert.ok(career.calendar.events.every((event) => event.status === "pending" && event.day > 0));
+  const userGames = career.calendar.events.filter(
+    (event) => event.kind === "match" && (event.homeClubId === career.userClubId || event.awayClubId === career.userClubId),
+  );
+  assert.equal(userGames.length, 26, "14-club division plays 26 rounds");
+  assert.ok(nextUserFixture(career)?.day === firstMatchDay(2026));
+
+  const frozen = structuredClone(career);
+  const quiet = advanceDay(career);
+  assert.deepEqual(career, frozen, "advanceDay does not mutate its input");
+  assert.equal(quiet.save.date.day, 1);
+  assert.equal(quiet.report.matches.length, 0);
+  assert.equal(quiet.save.rngState, career.rngState, "a rest day does not draw from the rng");
+  assert.ok(quiet.save.calendar.events.every((event) => event.status === "pending"));
+
+  const matchday = advanceToNextMatch(career);
+  assert.equal(matchday.save.date.day, firstMatchDay(2026));
+  assert.equal(matchday.report.matches.length, 75, "every division plays on the shared match day");
+  const mine = matchday.report.matches.filter((match) => match.homeClubId === career.userClubId || match.awayClubId === career.userClubId);
+  assert.equal(mine.length, 1);
+  const playedToday = matchday.save.calendar.events.filter((event) => event.day === firstMatchDay(2026));
+  assert.ok(playedToday.length > 0 && playedToday.every((event) => event.status === "done" && event.kind === "match" && event.result));
+  assert.ok(matchday.save.calendar.events.filter((event) => event.day !== firstMatchDay(2026)).every((event) => event.status === "pending"));
+  assert.ok(mine[0].result.homeGoals >= 0 && mine[0].result.awayGoals >= 0);
+  const replay = advanceToNextMatch(createCareer(baseInput(), { id: "cal-3", now: 3 }));
+  assert.deepEqual(
+    replay.report.matches.map((match) => match.result),
+    matchday.report.matches.map((match) => match.result),
+    "match day scores follow the save's rng",
+  );
+  const table = matchday.save.standings.tables[divisionOf(matchday.save.world, matchday.save.userClubId)!.id];
+  assert.ok(table.every((row) => row.played === 1));
+  const divisionId = divisionOf(career.world, career.userClubId)!.id;
+  const divisionMatches = matchday.report.matches.filter((match) => match.divisionId === divisionId);
+  const awarded = divisionMatches.reduce((sum, match) => sum + (match.result.homeGoals === match.result.awayGoals ? 2 : 3), 0);
+  assert.equal(table.reduce((sum, row) => sum + row.points, 0), awarded);
+  for (const row of table) {
+    assert.equal(row.home.played + row.away.played, row.played);
+    assert.equal(row.home.points + row.away.points, row.points);
+    assert.equal(row.form.length, 1);
+    assert.ok(row.zone === "safe" || row.played > 0);
+  }
+  assert.equal(table.filter((row) => row.zone === "title").length, 1);
+  assert.equal(table.filter((row) => row.zone === "promotion").length, 3, "BAL sends four clubs up; the leader is the title row");
+  assert.equal(table.filter((row) => row.zone === "relegation").length, 0);
+  assert.ok(table.some((row) => row.title === "leader"));
+  assert.equal(divisionLegend(ANADOLU.pyramid[4]), "İlk 4 yükselir.");
+  assert.equal(divisionLegend(ANADOLU.pyramid[0]), "Şampiyon ligde kalır. Son 3 düşer.");
+}
+
+{
+  let homeGoals = 0;
+  let awayGoals = 0;
+  const rng = new Rng(hashSeed("home-advantage"));
+  for (let i = 0; i < 400; i++) {
+    const result = simulateMatch(rng, 60, 60);
+    homeGoals += result.homeGoals;
+    awayGoals += result.awayGoals;
+  }
+  assert.ok(homeGoals > awayGoals, `home sides outscore equals (${homeGoals} to ${awayGoals})`);
+}
+
+function played(id: string, day: number, home: string, away: string, homeGoals: number, awayGoals: number): MatchEvent {
+  return {
+    id,
+    season: 2026,
+    day,
+    status: "done",
+    kind: "match",
+    divisionId: "d",
+    round: day,
+    homeClubId: home,
+    awayClubId: away,
+    result: { homeGoals, awayGoals },
+  };
+}
+
+{
+  const names = (id: string) => id;
+  const spec = { promotePerGroup: 1, promoteBestRunnersUp: 0, relegatePerGroup: 1 };
+  const matches = [
+    played("1", 1, "a", "b", 2, 0),
+    played("2", 2, "a", "c", 2, 0),
+    played("3", 3, "a", "d", 2, 0),
+    played("4", 4, "b", "a", 0, 1),
+    played("5", 5, "c", "a", 0, 1),
+    played("6", 6, "b", "d", 1, 1),
+    played("7", 7, "c", "d", 1, 1),
+  ];
+  const table = buildDivisionTable(["a", "b", "c", "d"], names, matches, spec, new Set());
+  const byId = new Map(table.map((row) => [row.clubId, row]));
+  assert.equal(byId.get("a")!.title, "champion", "a lead nobody can catch");
+  assert.equal(byId.get("a")!.points, 15);
+  assert.equal(byId.get("a")!.home.won, 3);
+  assert.equal(byId.get("a")!.away.won, 2);
+  assert.deepEqual(byId.get("a")!.form, ["W", "W", "W", "W", "W"]);
+  assert.equal(byId.get("a")!.home.points + byId.get("a")!.away.points, 15);
+  for (const id of ["b", "c", "d"]) assert.equal(byId.get(id)!.title, "eliminated", id);
+  assert.equal(table[0].zone, "title");
+  assert.equal(table.filter((row) => row.zone === "relegation").length, 1);
+
+  const early = buildDivisionTable(["a", "b", "c", "d"], names, [played("1", 1, "a", "b", 1, 0)], spec, new Set());
+  assert.equal(early[0].clubId, "a");
+  assert.equal(early[0].title, "leader");
+  assert.ok(early.slice(1).every((row) => row.title === "contending"));
+  const blank = buildDivisionTable(["b", "a"], names, [], spec, new Set());
+  assert.deepEqual(blank.map((row) => row.clubId), ["a", "b"], "an unplayed table sorts by name");
+  assert.ok(blank.every((row) => row.zone === "safe" && row.title === "contending"));
+}
+
+{
+  const specTop = { name: "Üst", groups: ["Üst"], clubsPerGroup: 4, level: 50, promotePerGroup: 0, promoteBestRunnersUp: 0, relegatePerGroup: 3 };
+  const specBottom = { name: "Alt", groups: ["A", "B"], clubsPerGroup: 4, level: 40, promotePerGroup: 1, promoteBestRunnersUp: 1, relegatePerGroup: 0 };
+  const country: Country = {
+    id: "test",
+    name: "Test",
+    cities: [],
+    nationalityWeights: { TR: 1, IT: 1, ES: 1, FR: 1, EN: 1 },
+    pyramid: [specTop, specBottom],
+  };
+  const stub = (id: string): Club => ({
+    id,
+    level: 40,
+    identity: { name: id, shortName: id.toUpperCase(), countryId: "test", cityId: "x", colors: { primary: "#111", secondary: "#eee" }, pattern: "solid", founded: 1950 },
+  });
+  const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+  const clubs = Object.fromEntries(ids.map((id) => [id, stub(id)])) as Record<string, Club>;
+  const divisions = [
+    { id: "d1", tier: 1, name: "Üst", clubIds: ["a", "b", "c", "d"] },
+    { id: "d2", tier: 2, name: "A", clubIds: ["e", "f", "g", "h"] },
+    { id: "d3", tier: 2, name: "B", clubIds: ["i", "j", "k", "l"] },
+  ];
+  const world: World = { countryId: "test", clubs, players: {}, divisions, nextId: 1 };
+  const line = (clubId: string, position: number, points: number): StandingRow => ({
+    clubId,
+    position,
+    played: 6,
+    won: 0,
+    drawn: 0,
+    lost: 0,
+    goalsFor: points,
+    goalsAgainst: 0,
+    points,
+    form: [],
+    home: { played: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, points: 0 },
+    away: { played: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, points: 0 },
+    zone: "safe",
+    title: "contending",
+  });
+  const standings = {
+    tables: {
+      d1: [line("a", 1, 40), line("b", 2, 30), line("c", 3, 20), line("d", 4, 10)],
+      d2: [line("e", 1, 50), line("f", 2, 40), line("g", 3, 10), line("h", 4, 0)],
+      d3: [line("i", 1, 48), line("j", 2, 20), line("k", 3, 5), line("l", 4, 0)],
+    },
+  };
+  const moved = applyMovements(world, standings, country);
+  assert.deepEqual(world.divisions.map((division) => division.clubIds), divisions.map((division) => division.clubIds), "movement does not mutate");
+  const byId = new Map(moved.divisions.map((division) => [division.id, division.clubIds]));
+  assert.deepEqual(byId.get("d1"), ["a", "e", "f", "i"], "group winners and the best runner-up go up");
+  assert.deepEqual(byId.get("d2"), ["g", "h", "b", "c"]);
+  assert.deepEqual(byId.get("d3"), ["j", "k", "l", "d"]);
+  assert.equal(moved.moves.filter((move) => move.direction === "promoted").map((move) => move.clubId).sort().join(), "e,f,i");
+  assert.ok(moved.moves.find((move) => move.clubId === "j") === undefined, "the weaker runner-up stays");
+  assert.equal(moved.moves.filter((move) => move.direction === "relegated").length, 3);
+}
+
+{
+  const current = createCareer(baseInput(), { id: "v2", now: 9 });
+  const { calendar: _calendar, standings: _standings, ...rest } = current;
+  const v2 = { ...rest, version: 2, date: { season: 2026, week: 4 } };
+  const migrated = migrateSave(structuredClone(v2));
+  assert.equal(migrated.version, 3);
+  assert.equal(migrated.date.day, 0);
+  assert.equal("week" in migrated.date, false);
+  assert.deepEqual(migrated.calendar, current.calendar, "a phase 1 save grows the calendar of its existing world");
+  assert.equal(migrated.rngState, current.rngState);
+  assert.deepEqual(migrateSave(structuredClone(v2)), migrated);
+}
+
+{
+  let save = createCareer(baseInput(), { id: "year", now: 4 });
+  const pool = Object.keys(save.world.players).length;
+  let guard = 0;
+  let recapMoves = 0;
+  while (guard++ < 400) {
+    const step = advanceDay(save);
+    if (step.report.season) {
+      for (const division of save.world.divisions) {
+        const rows = save.standings.tables[division.id];
+        const games = (division.clubIds.length - 1) * 2;
+        let goalsFor = 0;
+        let goalsAgainst = 0;
+        for (const row of rows) {
+          assert.equal(row.played, games, division.name);
+          assert.equal(row.points, row.won * 3 + row.drawn);
+          assert.equal(row.home.played + row.away.played, row.played);
+          assert.equal(row.home.points + row.away.points, row.points);
+          assert.equal(row.form.length, row.played);
+          assert.equal(row.form.filter((outcome) => outcome === "W").length, row.won);
+          goalsFor += row.goalsFor;
+          goalsAgainst += row.goalsAgainst;
+        }
+        assert.equal(goalsFor, goalsAgainst);
+        assert.equal(rows[0].title, "champion");
+        assert.equal(rows.filter((row) => row.title === "champion").length, 1);
+        assert.ok(rows.slice(1).every((row) => row.title === "eliminated"));
+      }
+      recapMoves = step.report.season.moves.length;
+      assert.ok(step.report.season.userPosition >= 1);
+      assert.ok(step.report.season.retirements > 0);
+      save = step.save;
+      break;
+    }
+    save = step.save;
+  }
+  assert.ok(guard < 400, "the season rolls");
+  assert.equal(save.date.season, 2027);
+  assert.equal(save.date.day, 0);
+  assert.ok(recapMoves > 0);
+  const placed = new Set<string>();
+  for (const division of save.world.divisions) {
+    assert.equal(division.clubIds.length, ANADOLU.pyramid[division.tier - 1].clubsPerGroup);
+    for (const id of division.clubIds) {
+      assert.equal(placed.has(id), false);
+      placed.add(id);
+    }
+  }
+  assert.equal(placed.size, Object.keys(save.world.clubs).length);
+  assert.equal(Object.keys(save.world.players).length, pool, "retirements are replaced");
+  assert.ok(save.calendar.events.every((event) => event.status === "pending" && event.season === 2027));
+  const home = divisionOf(save.world, save.userClubId)!;
+  assert.ok(save.standings.tables[home.id].every((row) => row.played === 0 && row.zone === "safe"));
+  assert.equal(buildSeasonCalendar(save.world, 2027).events.length, save.calendar.events.length);
 }
 
 console.log("football: all tests passed");

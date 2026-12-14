@@ -58,6 +58,15 @@ export interface TierSpec {
   clubsPerGroup: number;
   /** Typical player overall in this tier. */
   level: number;
+  /** Clubs each group sends up. The top tier is 0. */
+  promotePerGroup: number;
+  /**
+   * Extra promotion places for the best runners-up across this tier's groups.
+   * A runner-up is the club that finishes immediately outside the direct places.
+   */
+  promoteBestRunnersUp: number;
+  /** Clubs each group sends down. The bottom tier is 0. */
+  relegatePerGroup: number;
 }
 
 export interface Country {
@@ -120,7 +129,90 @@ export interface World {
 export interface GameDate {
   /** Calendar year the season starts in: 2026 is the 2026/27 season. */
   season: number;
-  week: number;
+  /**
+   * Days since 1 August of `season`. 0 is opening day, before any match.
+   * Training, transfers and finances will schedule against this same index.
+   */
+  day: number;
+}
+
+/** Result from one club's point of view. */
+export type MatchOutcome = "W" | "D" | "L";
+
+export interface MatchResult {
+  homeGoals: number;
+  awayGoals: number;
+}
+
+interface ScheduledEvent {
+  id: string;
+  season: number;
+  /** Same scale as `GameDate.day`. */
+  day: number;
+  status: "pending" | "done";
+}
+
+export interface MatchEvent extends ScheduledEvent {
+  kind: "match";
+  divisionId: string;
+  /** 1-based round inside the division. */
+  round: number;
+  homeClubId: string;
+  awayClubId: string;
+  result: MatchResult | null;
+}
+
+export interface SeasonEndEvent extends ScheduledEvent {
+  kind: "season_end";
+}
+
+/**
+ * One thing the clock knows how to run. A new system adds a `kind` and a
+ * branch in `advanceDay` instead of keeping its own clock.
+ */
+export type CalendarEvent = MatchEvent | SeasonEndEvent;
+
+export interface Calendar {
+  events: CalendarEvent[];
+}
+
+export interface VenueRecord {
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  points: number;
+}
+
+/** Where the row sits in the promotion and relegation picture. */
+export type TableZone = "title" | "promotion" | "safe" | "relegation";
+
+/** Whether the club can still finish the season as champion. */
+export type TitleStatus = "champion" | "leader" | "contending" | "eliminated";
+
+export interface StandingRow {
+  clubId: string;
+  position: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  points: number;
+  /** Oldest match first. The table shows the last five. */
+  form: MatchOutcome[];
+  home: VenueRecord;
+  away: VenueRecord;
+  zone: TableZone;
+  title: TitleStatus;
+}
+
+export interface Standings {
+  /** Division id → rows, leader first. */
+  tables: Record<string, StandingRow[]>;
 }
 
 export interface CareerSave {
@@ -135,6 +227,9 @@ export interface CareerSave {
   userClubId: string;
   world: World;
   date: GameDate;
+  /** Every dated event for the current season. Rebuilt when a season rolls. */
+  calendar: Calendar;
+  standings: Standings;
   finances: { balance: number };
 }
 
