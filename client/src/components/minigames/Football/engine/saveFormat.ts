@@ -1,0 +1,71 @@
+import type { CareerMeta, CareerSave } from "./types";
+
+export const SAVE_VERSION = 1;
+
+type AnySave = Record<string, unknown> & { version: number };
+
+/**
+ * `MIGRATIONS[n]` upgrades a version-n save to version n+1. Each step must be
+ * pure and must keep working on saves written by older builds forever.
+ */
+const MIGRATIONS: Record<number, (save: AnySave) => AnySave> = {};
+
+export class SaveFormatError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SaveFormatError";
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertCurrentShape(save: AnySave): asserts save is AnySave & CareerSave {
+  const club = save.club;
+  const ok =
+    typeof save.id === "string" &&
+    typeof save.seed === "string" &&
+    typeof save.rngState === "number" &&
+    typeof save.createdAt === "number" &&
+    typeof save.updatedAt === "number" &&
+    isObject(save.manager) &&
+    isObject(club) &&
+    typeof club.name === "string" &&
+    isObject(club.colors) &&
+    isObject(save.date) &&
+    isObject(save.finances);
+  if (!ok) throw new SaveFormatError("Kayıt dosyası bozuk görünüyor.");
+}
+
+/** Brings any stored save up to SAVE_VERSION, or throws a SaveFormatError. */
+export function migrateSave(raw: unknown): CareerSave {
+  if (!isObject(raw) || typeof raw.version !== "number" || !Number.isInteger(raw.version) || raw.version < 1) {
+    throw new SaveFormatError("Kayıt dosyası tanınmadı.");
+  }
+  if (raw.version > SAVE_VERSION) {
+    throw new SaveFormatError("Bu kayıt oyunun daha yeni bir sürümüyle oluşturulmuş.");
+  }
+  let save = raw as AnySave;
+  while (save.version < SAVE_VERSION) {
+    const step = MIGRATIONS[save.version];
+    if (!step) throw new SaveFormatError(`Sürüm ${save.version} kaydı yükseltilemiyor.`);
+    save = { ...step(save), version: save.version + 1 };
+  }
+  assertCurrentShape(save);
+  return save;
+}
+
+export function toMeta(save: CareerSave): CareerMeta {
+  const { name, shortName, cityId, countryId, colors, pattern } = save.club;
+  return {
+    id: save.id,
+    version: save.version,
+    createdAt: save.createdAt,
+    updatedAt: save.updatedAt,
+    managerName: save.manager.name,
+    club: { name, shortName, cityId, countryId, colors: { ...colors }, pattern },
+    season: save.date.season,
+    difficulty: save.difficulty,
+  };
+}
