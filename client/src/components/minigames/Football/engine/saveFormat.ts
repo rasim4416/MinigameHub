@@ -1,6 +1,9 @@
-import type { CareerMeta, CareerSave } from "./types";
+import { ANADOLU, findCountry } from "./data/countries";
+import { Rng } from "./rng";
+import type { CareerMeta, CareerSave, ClubIdentity, Difficulty, GameDate } from "./types";
+import { generateWorld } from "./world";
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 type AnySave = Record<string, unknown> & { version: number };
 
@@ -8,7 +11,25 @@ type AnySave = Record<string, unknown> & { version: number };
  * `MIGRATIONS[n]` upgrades a version-n save to version n+1. Each step must be
  * pure and must keep working on saves written by older builds forever.
  */
-const MIGRATIONS: Record<number, (save: AnySave) => AnySave> = {};
+const MIGRATIONS: Record<number, (save: AnySave) => AnySave> = {
+  /** v1 only knew the user's club; v2 adds the generated pyramid around it. */
+  1: (save) => {
+    const { club, ...rest } = save as AnySave & {
+      club: ClubIdentity;
+      difficulty: Difficulty;
+      date: GameDate;
+      rngState: number;
+    };
+    const rng = new Rng(rest.rngState);
+    const { world, userClubId } = generateWorld(rng.fork("world"), {
+      country: findCountry(club.countryId) ?? ANADOLU,
+      season: rest.date.season,
+      difficulty: rest.difficulty,
+      userClub: club,
+    });
+    return { ...rest, rngState: rng.state, world, userClubId };
+  },
+};
 
 export class SaveFormatError extends Error {
   constructor(message: string) {
@@ -22,17 +43,20 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function assertCurrentShape(save: AnySave): asserts save is AnySave & CareerSave {
-  const club = save.club;
+  const world = save.world;
   const ok =
     typeof save.id === "string" &&
     typeof save.seed === "string" &&
     typeof save.rngState === "number" &&
     typeof save.createdAt === "number" &&
     typeof save.updatedAt === "number" &&
+    typeof save.userClubId === "string" &&
     isObject(save.manager) &&
-    isObject(club) &&
-    typeof club.name === "string" &&
-    isObject(club.colors) &&
+    isObject(world) &&
+    isObject(world.clubs) &&
+    isObject(world.players) &&
+    Array.isArray(world.divisions) &&
+    isObject(world.clubs[save.userClubId]) &&
     isObject(save.date) &&
     isObject(save.finances);
   if (!ok) throw new SaveFormatError("Kayıt dosyası bozuk görünüyor.");
@@ -50,14 +74,19 @@ export function migrateSave(raw: unknown): CareerSave {
   while (save.version < SAVE_VERSION) {
     const step = MIGRATIONS[save.version];
     if (!step) throw new SaveFormatError(`Sürüm ${save.version} kaydı yükseltilemiyor.`);
-    save = { ...step(save), version: save.version + 1 };
+    try {
+      save = { ...step(save), version: save.version + 1 };
+    } catch (error) {
+      if (error instanceof SaveFormatError) throw error;
+      throw new SaveFormatError(`Sürüm ${save.version} kaydı yükseltilemedi.`);
+    }
   }
   assertCurrentShape(save);
   return save;
 }
 
 export function toMeta(save: CareerSave): CareerMeta {
-  const { name, shortName, cityId, countryId, colors, pattern } = save.club;
+  const { name, shortName, cityId, countryId, colors, pattern } = save.world.clubs[save.userClubId].identity;
   return {
     id: save.id,
     version: save.version,

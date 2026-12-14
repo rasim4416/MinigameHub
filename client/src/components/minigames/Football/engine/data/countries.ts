@@ -5,7 +5,19 @@ const city = (id: string, name: string, size: City["size"]): City => ({ id, name
 export const ANADOLU: Country = {
   id: "anadolu",
   name: "Anadolu",
-  leagueNames: ["Süper Lig", "1. Lig", "2. Lig", "3. Lig", "Bölgesel Amatör Lig"],
+  pyramid: [
+    { name: "Süper Lig", groups: ["Süper Lig"], clubsPerGroup: 18, level: 68 },
+    { name: "1. Lig", groups: ["1. Lig"], clubsPerGroup: 18, level: 58 },
+    { name: "2. Lig", groups: ["2. Lig Beyaz Grup", "2. Lig Kırmızı Grup"], clubsPerGroup: 18, level: 50 },
+    {
+      name: "3. Lig",
+      groups: ["3. Lig 1. Grup", "3. Lig 2. Grup", "3. Lig 3. Grup", "3. Lig 4. Grup"],
+      clubsPerGroup: 16,
+      level: 43,
+    },
+    { name: "Bölgesel Amatör Lig", groups: ["Bölgesel Amatör Lig 1. Grup"], clubsPerGroup: 14, level: 35 },
+  ],
+  nationalityWeights: { TR: 60, IT: 10, ES: 10, FR: 10, EN: 10 },
   cities: [
     city("istanbul", "İstanbul", 3),
     city("ankara", "Ankara", 3),

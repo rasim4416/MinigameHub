@@ -1,12 +1,16 @@
 import { ANADOLU, findCity, findCountry } from "./data/countries";
 import { CLUB_COLORS, CLUB_NAME_TEMPLATES, CREST_PATTERNS } from "./data/clubStyle";
+import { SHORT_NAME_MAX, cleanShortName, collapseSpaces, suggestShortName } from "./naming";
 import { Rng, hashSeed, randomSeedText } from "./rng";
 import { SAVE_VERSION } from "./saveFormat";
 import type { CareerSave, ClubColors, Country, CrestPattern, Difficulty } from "./types";
+import { generateWorld } from "./world";
+
+export { cleanShortName, suggestShortName };
 
 export const MANAGER_NAME_LIMITS = { min: 2, max: 24 } as const;
 export const CLUB_NAME_LIMITS = { min: 3, max: 32 } as const;
-export const SHORT_NAME_LIMITS = { min: 2, max: 4 } as const;
+export const SHORT_NAME_LIMITS = { min: 2, max: SHORT_NAME_MAX } as const;
 export const SEED_MAX_LENGTH = 24;
 
 export const DIFFICULTIES: Record<Difficulty, { label: string; description: string; startingBalance: number }> = {
@@ -42,21 +46,6 @@ export interface NewCareerInput {
 }
 
 export type NewCareerErrors = Partial<Record<keyof NewCareerInput, string>>;
-
-const collapseSpaces = (s: string) => s.replace(/\s+/g, " ").trim();
-
-export function suggestShortName(clubName: string): string {
-  const firstWord = collapseSpaces(clubName).split(" ")[0] ?? "";
-  const letters = firstWord.replace(/[^\p{L}\p{N}]/gu, "");
-  return letters.slice(0, 3).toLocaleUpperCase("tr-TR");
-}
-
-export function cleanShortName(value: string): string {
-  return value
-    .replace(/[^\p{L}\p{N}]/gu, "")
-    .toLocaleUpperCase("tr-TR")
-    .slice(0, SHORT_NAME_LIMITS.max);
-}
 
 export function validateNewCareer(input: NewCareerInput): NewCareerErrors {
   const errors: NewCareerErrors = {};
@@ -121,6 +110,20 @@ export function createCareer(input: NewCareerInput, opts: { id: string; now: num
   const seed = input.seed.trim() || randomSeedText();
   const rng = new Rng(hashSeed(seed));
   const founded = rng.int(1920, input.startYear - 10);
+  const { world, userClubId } = generateWorld(rng.fork("world"), {
+    country: findCountry(input.countryId)!,
+    season: input.startYear,
+    difficulty: input.difficulty,
+    userClub: {
+      name: collapseSpaces(input.clubName),
+      shortName: cleanShortName(input.shortName),
+      countryId: input.countryId,
+      cityId: input.cityId,
+      colors: { ...input.colors },
+      pattern: input.pattern,
+      founded,
+    },
+  });
 
   return {
     version: SAVE_VERSION,
@@ -131,15 +134,8 @@ export function createCareer(input: NewCareerInput, opts: { id: string; now: num
     rngState: rng.state,
     difficulty: input.difficulty,
     manager: { name: collapseSpaces(input.managerName) },
-    club: {
-      name: collapseSpaces(input.clubName),
-      shortName: cleanShortName(input.shortName),
-      countryId: input.countryId,
-      cityId: input.cityId,
-      colors: { ...input.colors },
-      pattern: input.pattern,
-      founded,
-    },
+    userClubId,
+    world,
     date: { season: input.startYear, week: 0 },
     finances: { balance: DIFFICULTIES[input.difficulty].startingBalance },
   };
