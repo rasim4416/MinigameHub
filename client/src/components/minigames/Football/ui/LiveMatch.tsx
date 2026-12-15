@@ -3,12 +3,15 @@ import type { PlayedMatch } from "../engine/calendar";
 import { formationSlots } from "../engine/match/formations";
 import { placeTeam, spread } from "../engine/match/layout";
 import { BALANCED_PLAN } from "../engine/match/plan";
+import { POSITIONS } from "../engine/data/positions";
 import type { CommentaryLine, FormationId, MatchPlan, PitchFrame, Player } from "../engine/types";
 import { useFootball } from "../store/useFootball";
+import { ratingTier } from "./badges";
 import Overlay from "./Overlay";
 import Crest from "./Crest";
 import LineupBoard, { type Dest, type Origin } from "./match/LineupBoard";
-import Pitch, { ink, pitchTop } from "./match/Pitch";
+import Pitch, { pitchTop } from "./match/Pitch";
+import PlayerModal from "./PlayerModal";
 import TacticControls from "./match/TacticControls";
 
 const WEATHER: Record<string, string> = { clear: "Açık", rain: "Yağmur", wind: "Rüzgar", snow: "Kar" };
@@ -28,7 +31,7 @@ export default function LiveMatch() {
 
   useEffect(() => {
     if (!playing || !view || view.finished || subsOpen || view.whistle === "half") return;
-    const wait = reduce ? 40 : view.flash === "goal" || view.flash === "red" || view.flash === "penalty" || view.flash === "injury" ? 1100 : 460;
+    const wait = reduce ? 40 : view.flash === "goal" || view.flash === "red" || view.flash === "penalty" || view.flash === "injury" ? 2400 : 1500;
     const timer = window.setTimeout(() => stepLive(), wait);
     return () => window.clearTimeout(timer);
   }, [playing, view, subsOpen, reduce, stepLive]);
@@ -69,14 +72,17 @@ export default function LiveMatch() {
             }}
           />
         ) : (
-          <Pitch ball={view.ball} arrow={view.arrow} flash={view.flash}>
-            {view.home.tokens.map((token) => (
-              <PlayerToken key={token.id} token={token} name={names[token.id]?.lastName ?? ""} color={home.identity.colors.primary} />
-            ))}
-            {view.away.tokens.map((token) => (
-              <PlayerToken key={token.id} token={token} name={names[token.id]?.lastName ?? ""} color={away.identity.colors.primary} />
-            ))}
-          </Pitch>
+          <div className="fb-watch">
+            <Pitch ball={view.ball} flash={view.flash}>
+              {view.home.tokens.map((token) => (
+                <Dot key={token.id} token={token} color={home.identity.colors.primary} name={names[token.id]?.lastName ?? ""} onBall={token.id === view.holderId} />
+              ))}
+              {view.away.tokens.map((token) => (
+                <Dot key={token.id} token={token} color={away.identity.colors.primary} name={names[token.id]?.lastName ?? ""} onBall={token.id === view.holderId} />
+              ))}
+            </Pitch>
+            <FitnessStrip slots={userSide.slots} formation={userSide.formation} names={names} />
+          </div>
         )}
         <aside className="fb-side">
           <h3>Müdahale</h3>
@@ -133,11 +139,12 @@ function SubBoard({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: (i
   const club = career && side ? career.world.clubs[side.clubId] : null;
   const players = career?.world.players ?? {};
   const [slots, setSlots] = useState<(Player | null)[]>(() =>
-    side ? side.slots.map((slot) => (slot.id && players[slot.id] ? stamp(players[slot.id], slot.fatigue) : null)) : [],
+    side ? side.slots.map((slot) => (slot.id && players[slot.id] ? stamp(players[slot.id], slot.fatigue, slot.condition) : null)) : [],
   );
   const [tray, setTray] = useState<Player[]>(() =>
-    side ? side.bench.flatMap((item) => (players[item.id] ? [stamp(players[item.id], item.fatigue)] : [])) : [],
+    side ? side.bench.flatMap((item) => (players[item.id] ? [stamp(players[item.id], item.fatigue, item.condition)] : [])) : [],
   );
+  const [inspect, setInspect] = useState<Player | null>(null);
   if (!career || !view || !side || !club) return null;
   const plan = side.plan;
   const editing = view.home.clubId === userId ? "home" : "away";
@@ -167,6 +174,8 @@ function SubBoard({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: (i
   const drafted = slots.map((player) => player?.id ?? null);
   const changed = drafted.some((id, index) => id !== original[index]);
 
+  const inspectClub = inspect ? career.world.clubs[inspect.clubId ?? ""] : null;
+
   return (
     <div className="fb-subs">
       <LineupBoard
@@ -176,6 +185,9 @@ function SubBoard({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: (i
         editing={editing}
         color={club.identity.colors.primary}
         onMove={move}
+        onInspect={setInspect}
+        powers
+        conditions
       />
       <div className="fb-subs__bar">
         <button type="button" className="fb-btn" onClick={onCancel}>
@@ -190,30 +202,61 @@ function SubBoard({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: (i
           Değişikliği onayla
         </button>
       </div>
+      {inspect && (
+        <PlayerModal player={inspect} season={career.date.season} clubName={inspectClub?.identity.name ?? ""} onClose={() => setInspect(null)} />
+      )}
     </div>
   );
 }
 
-function stamp(player: Player, fatigue: number): Player {
-  return { ...player, form: { ...player.form, fatigue: Math.round(fatigue) } };
+function stamp(player: Player, fatigue: number, condition: number): Player {
+  return { ...player, form: { ...player.form, fatigue: Math.round(fatigue), condition: Math.round(condition) } };
 }
 
-function PlayerToken({
+function Dot({
   token,
   name,
   color,
+  onBall,
 }: {
-  token: { id: string; x: number; y: number; fatigue: number; injured: boolean };
+  token: { id: string; x: number; y: number; injured: boolean };
   name: string;
   color: string;
+  onBall: boolean;
 }) {
   return (
     <span
-      className={`fb-token is-live${token.injured ? " is-hurt" : ""}${token.fatigue > 75 ? " is-tired" : ""}`}
-      style={{ left: `${token.x}%`, top: pitchTop(token.y), background: color, color: ink(color) }}
-    >
-      <em>{name}</em>
-    </span>
+      className={`fb-dot${onBall ? " is-on-ball" : ""}${token.injured ? " is-hurt" : ""}`}
+      style={{ left: `${token.x}%`, top: pitchTop(token.y), background: color }}
+      title={name}
+    />
+  );
+}
+
+function FitnessStrip({
+  slots,
+  formation,
+  names,
+}: {
+  slots: readonly { id: string | null; condition: number; out: boolean; injured: boolean }[];
+  formation: FormationId;
+  names: Record<string, Player>;
+}) {
+  const roles = formationSlots(formation);
+  return (
+    <ol className="fb-xi" aria-label="İlk 11 kondisyon">
+      {slots.map((slot, index) => {
+        const player = slot.id ? names[slot.id] : null;
+        const role = roles[index]?.role;
+        return (
+          <li key={slot.id ?? `empty-${index}`} className={slot.out || slot.injured ? "is-out" : ""}>
+            <em>{role ? POSITIONS[role].short : ""}</em>
+            <strong>{player?.lastName ?? "—"}</strong>
+            <b className={`fb-fit is-${ratingTier(slot.condition)}`}>{slot.out ? "—" : slot.condition}</b>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -321,7 +364,7 @@ export function ReplayMatch({ careerClubId, match, onClose }: { careerClubId: st
   useEffect(() => {
     if (!playing || index >= frames.length - 1) return;
     const frame = frames[index];
-    const wait = reduce ? 30 : frame?.goal || frame?.card === "red" ? 900 : 420;
+    const wait = reduce ? 30 : frame?.goal || frame?.card === "red" ? 2200 : 1400;
     const timer = window.setTimeout(() => setIndex((value) => Math.min(frames.length - 1, value + 1)), wait);
     return () => window.clearTimeout(timer);
   }, [playing, index, frames, reduce]);
@@ -359,12 +402,12 @@ export function ReplayMatch({ careerClubId, match, onClose }: { careerClubId: st
         <ClubSide name={awayClub.identity.name} shortName={awayClub.identity.shortName} colors={awayClub.identity.colors} pattern={awayClub.identity.pattern} away />
       </header>
       <div className="fb-stage__body">
-        <Pitch ball={{ x: frame.bx, y: frame.by }} arrow={{ x1: frame.fx, y1: frame.fy, x2: frame.tx, y2: frame.ty, shot: frame.kind === "shot" || frame.kind === "header" }} flash={flash}>
+        <Pitch ball={{ x: frame.bx, y: frame.by }} flash={flash}>
           {placed.home.map((token) => (
-            <PlayerToken key={token.id} token={token} name={career.world.players[token.id]?.lastName ?? ""} color={homeClub.identity.colors.primary} />
+            <Dot key={token.id} token={token} name={career.world.players[token.id]?.lastName ?? ""} color={homeClub.identity.colors.primary} onBall={false} />
           ))}
           {placed.away.map((token) => (
-            <PlayerToken key={token.id} token={token} name={career.world.players[token.id]?.lastName ?? ""} color={awayClub.identity.colors.primary} />
+            <Dot key={token.id} token={token} name={career.world.players[token.id]?.lastName ?? ""} color={awayClub.identity.colors.primary} onBall={false} />
           ))}
         </Pitch>
         <aside className="fb-side">
@@ -421,5 +464,5 @@ function placeSquad(
   const members = ids
     .map((id, slotIndex) => ({ id, slotIndex, out: id === "", role: slots[slotIndex]?.role ?? "CM" }))
     .filter((member) => member.id);
-  return placeTeam(members, formation, side, plan, ball, holderId).map((token) => ({ ...token, fatigue: 0, injured: false }));
+  return placeTeam(members, formation, side, plan, ball, holderId, true).map((token) => ({ ...token, fatigue: 0, injured: false }));
 }

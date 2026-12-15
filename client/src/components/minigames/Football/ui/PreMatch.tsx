@@ -5,6 +5,7 @@ import { pickXI } from "../engine/match/play";
 import { planOf } from "../engine/match/plan";
 import { POSITIONS } from "../engine/data/positions";
 import type { FormationId, MatchPlan, Player, Position } from "../engine/types";
+import PlayerModal from "./PlayerModal";
 import { squadOf } from "../engine/world";
 import { useFootball } from "../store/useFootball";
 import Overlay from "./Overlay";
@@ -50,6 +51,7 @@ function Desk({
   const [slots, setSlots] = useState(initial.slots);
   const [tray, setTray] = useState(initial.tray);
   const [plan, setPlan] = useState<MatchPlan | null>(initial.plan);
+  const [inspect, setInspect] = useState<Player | null>(null);
 
   if (!ready || !user || !opponent || !plan) return null;
   const home = ready.fixture.homeClubId === ready.career.userClubId;
@@ -96,7 +98,10 @@ function Desk({
     setPlan(next);
   };
 
+  const inspectClub = inspect ? ready.career.world.clubs[inspect.clubId ?? ""] : null;
+
   return (
+    <>
     <Overlay labelledBy="fb-prematch-title">
     <div className="fb-stage" data-testid="prematch">
       <header className="fb-scoreboard">
@@ -118,11 +123,13 @@ function Desk({
           opponentPlan={planOf(opponent)}
           opponent={pad(opponentXi, planOf(opponent).formation)}
           onMove={move}
+          onInspect={setInspect}
+          powers
         />
         <aside className="fb-side">
           <h3>Oyun planı</h3>
           <TacticControls plan={plan} onChange={change} />
-          <p className="fb-dim">Alttaki oyunculardan tutup sahadaki yere bırak. Bir isme basıp sonra yere basmak da yer değiştirir.</p>
+          <p className="fb-dim">Alttaki oyunculardan tutup sahadaki yere bırak. Kendi oyuncuna çift tıkla, rakibe bir kez tıkla: statları açılır.</p>
         </aside>
       </div>
       <footer className="fb-stage__bar">
@@ -140,6 +147,15 @@ function Desk({
       </footer>
     </div>
     </Overlay>
+    {inspect && (
+      <PlayerModal
+        player={inspect}
+        season={ready.career.date.season}
+        clubName={inspectClub?.identity.name ?? ""}
+        onClose={() => setInspect(null)}
+      />
+    )}
+    </>
   );
 }
 

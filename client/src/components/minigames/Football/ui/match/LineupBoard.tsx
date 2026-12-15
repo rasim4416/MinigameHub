@@ -2,7 +2,9 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { formationSlots } from "../../engine/match/formations";
 import { placeTeam } from "../../engine/match/layout";
 import { POSITIONS } from "../../engine/data/positions";
+import { overall } from "../../engine/stats";
 import type { FormationId, MatchPlan, Player } from "../../engine/types";
+import { ratingTier } from "../badges";
 import Pitch, { ink, pitchTop } from "./Pitch";
 
 export type Origin = { kind: "slot"; index: number } | { kind: "tray"; id: string };
@@ -18,6 +20,9 @@ export default function LineupBoard({
   color,
   opponentColor,
   onMove,
+  onInspect,
+  powers = false,
+  conditions = false,
 }: {
   plan: MatchPlan;
   slots: readonly (Player | null)[];
@@ -28,6 +33,9 @@ export default function LineupBoard({
   color: string;
   opponentColor?: string;
   onMove: (from: Origin, to: Dest) => void;
+  onInspect?: (player: Player) => void;
+  powers?: boolean;
+  conditions?: boolean;
 }) {
   const [drag, setDrag] = useState<{ origin: Origin; name: string; x: number; y: number } | null>(null);
   const [selected, setSelected] = useState<Origin | null>(null);
@@ -113,14 +121,17 @@ export default function LineupBoard({
           const player = opponent?.[index];
           if (!player) return null;
           return (
-            <span
+            <button
               key={player.id}
+              type="button"
               className="fb-token is-locked"
               style={{ left: `${point.x}%`, top: pitchTop(point.y), background: opponentColor ?? "#d7e0dc", color: ink(opponentColor ?? "#d7e0dc") }}
+              onClick={() => onInspect?.(player)}
             >
               <strong>{index + 1}</strong>
               <em>{player.lastName}</em>
-            </span>
+              {powers && <b className={`fb-power is-${ratingTier(overall(player))}`} title="Güç">{overall(player)}</b>}
+            </button>
           );
         })}
         {userPoints.map((point, index) => {
@@ -134,10 +145,13 @@ export default function LineupBoard({
               className={`fb-token${on ? " is-on" : ""}${blocked(player) ? " is-hurt" : ""}`}
               style={{ left: `${point.x}%`, top: pitchTop(point.y), background: color, color: ink(color) }}
               onPointerDown={(event) => begin(event, { kind: "slot", index })}
+              onDoubleClick={() => onInspect?.(player)}
             >
               <strong>{index + 1}</strong>
               <em>{player.lastName}</em>
               <small>{POSITIONS[formationSlots(plan.formation)[index].role].short}</small>
+              {powers && <b className={`fb-power is-${ratingTier(overall(player))}`} title="Güç">{overall(player)}</b>}
+              {conditions && <b className={`fb-fit is-${ratingTier(player.form.condition)}`} title="Kondisyon">{player.form.condition}</b>}
             </button>
           ) : (
             <button
@@ -163,14 +177,16 @@ export default function LineupBoard({
           <button
             key={player.id}
             type="button"
-            className={`fb-chip${selected?.kind === "tray" && selected.id === player.id ? " is-on" : ""}`}
-            disabled={blocked(player)}
+            className={`fb-chip${selected?.kind === "tray" && selected.id === player.id ? " is-on" : ""}${blocked(player) ? " is-blocked" : ""}`}
             onPointerDown={(event) => begin(event, { kind: "tray", id: player.id })}
+            onDoubleClick={() => onInspect?.(player)}
           >
             <strong>{player.lastName}</strong>
             <span>
               {POSITIONS[player.position].short}
-              {player.form.injuryDays > 0 ? " · Sakat" : player.form.banMatches > 0 ? " · Cezalı" : player.form.fatigue > 65 ? " · Yorgun" : ""}
+              {powers ? ` · ${overall(player)}` : ""}
+              {conditions ? ` · Kond. ${player.form.condition}` : ""}
+              {player.form.injuryDays > 0 ? " · Sakat" : player.form.banMatches > 0 ? " · Cezalı" : ""}
             </span>
           </button>
         ))}
