@@ -31,9 +31,21 @@ export function ballPoint(zone: Zone, attack: "home" | "away", across: number, c
   return { x: clamp(x, 4, 96), y: clamp(y, 4, 60) };
 }
 
+/** Just past the goal line, between the posts. A ball here has gone in. */
 export function goalMouth(attack: "home" | "away"): PitchPoint {
-  return { x: attack === "home" ? 98 : 2, y: 32 };
+  return { x: attack === "home" ? 99.15 : 0.85, y: 32 };
 }
+
+/** How the outfield shifts while the ball is live. The desk omits this and stays put. */
+export interface PitchPhase {
+  zone: Zone;
+  step: number;
+  hasBall: boolean;
+  loose?: boolean;
+}
+
+const ATTACK_PUSH: Record<Zone, number> = { own: 0, middle: 8, wing: 12, attack: 16, box: 20 };
+const DEFEND_SHIFT: Record<Zone, number> = { own: 8, middle: 3, wing: -2, attack: -8, box: -12 };
 
 export interface Placed {
   id: string;
@@ -50,9 +62,10 @@ export function placeTeam(
   ball: PitchPoint,
   holderId: string | null,
   hold = false,
+  phase?: PitchPhase | null,
 ): Placed[] {
   const slots = formationSlots(formation);
-    const press = plan.pressing === "high" ? 0.12 : plan.pressing === "low" ? 0.04 : 0.08;
+  const press = plan.pressing === "high" ? 0.16 : plan.pressing === "low" ? 0.08 : 0.12;
   const width = plan.width === "wide" ? 1.16 : plan.width === "narrow" ? 0.78 : 1;
   const depthPush = (plan.line === "high" ? 4.5 : plan.line === "deep" ? -4.5 : 0) + mentalityPush(plan.mentality);
   const sign = side === "home" ? 1 : -1;
@@ -63,8 +76,22 @@ export function placeTeam(
     let x = side === "home" ? 8 + slot.y * 0.76 : 92 - slot.y * 0.76;
     let y = 32 + (slot.x - 50) * 0.5 * width;
     if (slot.role === "GK") {
-      x = side === "home" ? 6 : 94;
-      y = 32 + (ball.y - 32) * 0.05;
+      x = side === "home" ? 5.5 : 94.5;
+      const follow = phase ? 0.22 : 0.05;
+      y = 32 + (ball.y - 32) * follow;
+      if (phase) y += ((phase.step + member.slotIndex) % 5 - 2) * 0.7;
+    } else if (phase) {
+      const shift = phase.hasBall ? ATTACK_PUSH[phase.zone] : DEFEND_SHIFT[phase.zone];
+      x += sign * depthPush * 0.55;
+      x += sign * shift * 0.72;
+      const wanderY = ((phase.step * 3 + member.slotIndex * 5) % 9) - 4;
+      const wanderX = ((phase.step + member.slotIndex * 4) % 7) - 3;
+      y += wanderY * 1.25;
+      x += sign * wanderX * 1.05;
+      const support = phase.loose ? 0.06 : phase.hasBall ? 0.18 : 0.1 + press;
+      x += (ball.x - x) * support;
+      y += (ball.y - y) * support * 0.5;
+      if (!phase.loose && member.id === holderId) x += sign * 2.2;
     } else {
       x += sign * depthPush * 0.55;
       const pull = hold ? 0.05 : press;

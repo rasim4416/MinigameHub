@@ -50,6 +50,7 @@ import { calendarDay, firstMatchDay, weekdayOf } from "../client/src/components/
 import { doubleRoundRobin } from "../client/src/components/minigames/Football/engine/fixtures.ts";
 import { narrate } from "../client/src/components/minigames/Football/engine/match/commentary.ts";
 import { FORMATION_IDS, formationSlots } from "../client/src/components/minigames/Football/engine/match/formations.ts";
+import { placeTeam } from "../client/src/components/minigames/Football/engine/match/layout.ts";
 import { BALANCED_PLAN, mentalityLean, withPlan } from "../client/src/components/minigames/Football/engine/match/plan.ts";
 import { HOME_BOOST, completeSession, createSession, duelChance, freshnessOf, pickXI, playMatch, playOut, substitute, weatherFactor } from "../client/src/components/minigames/Football/engine/match/play.ts";
 import type { MatchAction } from "../client/src/components/minigames/Football/engine/match/types.ts";
@@ -924,6 +925,7 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
   let highest = 0;
   let foundGoal = false;
   let redMatch: ReturnType<typeof playMatch> | null = null;
+  const hops: number[] = [];
   for (let i = 0; i < 24; i++) {
     const played = playMatch(new Rng(hashSeed(`batch-${i}`)), { ...input, day: 40 + i });
     const total = played.result.homeGoals + played.result.awayGoals;
@@ -959,8 +961,32 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
         }
       }
     });
+    for (const frame of played.frames) {
+      if (!frame.goal) continue;
+      const inNet = frame.home ? frame.bx >= 98 : frame.bx <= 2;
+      assert.ok(inNet && Math.abs(frame.by - 32) < 1, `the ball is in the net (${frame.bx.toFixed(1)}, ${frame.by.toFixed(1)})`);
+    }
+    for (let index = 1; index < played.frames.length; index++) {
+      const frame = played.frames[index];
+      const previous = played.frames[index - 1];
+      if (frame.kind !== "pass" || frame.result !== "kept" || previous.goal) continue;
+      hops.push(Math.hypot(frame.bx - previous.bx, frame.by - previous.by));
+    }
     if (!redMatch && played.actions.some((action) => action.card === "red" || action.card === "second-yellow")) redMatch = played;
   }
+  const ordered = hops.slice().sort((a, b) => a - b);
+  const medianHop = ordered[Math.floor(ordered.length / 2)] ?? 0;
+  assert.ok(hops.length > 20, "short passes happened");
+  assert.ok(medianHop < 42, `short passes stay with a neighbour (median ${medianHop.toFixed(1)})`);
+  const markers = formationSlots("4-4-2").map((slot, slotIndex) => ({ id: String(slotIndex), slotIndex, out: false, role: slot.role }));
+  const standing = placeTeam(markers, "4-4-2", "home", BALANCED_PLAN, { x: 50, y: 32 }, null, true);
+  const walking = placeTeam(markers, "4-4-2", "home", BALANCED_PLAN, { x: 72, y: 30 }, "6", false, { zone: "attack", step: 4, hasBall: true });
+  const later = placeTeam(markers, "4-4-2", "home", BALANCED_PLAN, { x: 72, y: 30 }, "6", false, { zone: "attack", step: 9, hasBall: true });
+  const shifted = walking.reduce((sum, point, index) => sum + Math.abs(point.x - standing[index].x) + Math.abs(point.y - standing[index].y), 0);
+  const wandered = later.reduce((sum, point, index) => sum + Math.abs(point.x - walking[index].x) + Math.abs(point.y - walking[index].y), 0);
+  assert.ok(shifted > 30, `the side steps up with the ball (${shifted.toFixed(1)})`);
+  assert.ok(wandered > 8, `players keep moving between phases (${wandered.toFixed(1)})`);
+
   assert.ok(foundGoal, "a goal turned up");
   assert.ok(highest <= 9, `scoreline stayed plausible (${highest})`);
   assert.ok(goals / 24 > 0.6 && goals / 24 < 6, `goals per match ${ (goals / 24).toFixed(2) }`);

@@ -1,6 +1,6 @@
 import { narrate } from "./commentary";
 import { formationSlots } from "./formations";
-import { ballPoint, goalMouth, placeTeam, spread, statsOf, type Marker } from "./layout";
+import { ballPoint, goalMouth, placeTeam, spread, statsOf, type Marker, type PitchPhase } from "./layout";
 import { mentalityLean, planOf, shotBias } from "./plan";
 import type { ActionKind, ActionResult, Card, Contest, MatchAction, Zone } from "./types";
 import { fullName } from "../players";
@@ -310,15 +310,41 @@ function giveBall(state: State, side: Side, zone: Zone, rng: Rng, prefer?: Body 
 }
 
 function linkWeight(from: Position, to: Position, long: boolean): number {
-  return (long ? LONG_LINK : SHORT_LINK)[from][to] ?? 0.45;
+  const listed = (long ? LONG_LINK : SHORT_LINK)[from][to];
+  if (listed !== undefined) return listed;
+  return long ? 0.2 : 0.04;
 }
 
-/** The next pass goes to a teammate the passer would actually look for. */
+function slotPoint(side: Side, body: Body): { x: number; y: number } {
+  const slots = formationSlots(planOf(side.club).formation);
+  return slots[body.slotIndex] ?? { x: 50, y: 40 };
+}
+
+/** Distance on the formation sheet. Neighbours are a short pass; a striker is not. */
+function shapeGap(side: Side, from: Body, to: Body): number {
+  const a = slotPoint(side, from);
+  const b = slotPoint(side, to);
+  return Math.hypot(a.x - b.x, (a.y - b.y) * 0.85);
+}
+
+/** The same sheet, drawn on the pitch, so the nearest opponent can step in. */
+function pitchShape(side: Side, body: Body): { x: number; y: number } {
+  const slot = slotPoint(side, body);
+  const x = side.home ? 8 + slot.y * 0.76 : 92 - slot.y * 0.76;
+  const y = 32 + (slot.x - 50) * 0.5;
+  return { x, y };
+}
+
+/** The next pass goes to a teammate standing nearby, not a random shirt. */
 function receiverFor(rng: Rng, side: Side, actor: Body, long: boolean): Body | null {
   return pickBody(
     rng,
     side.bodies,
-    (body) => linkWeight(actor.slot, body.slot, long) * (0.72 + body.player.attributes.firstTouch / 220),
+    (body) => {
+      const gap = shapeGap(side, actor, body);
+      const reach = long ? Math.max(0.3, 1.05 - gap / 95) : gap > 38 ? 0.03 : Math.max(0.2, 1.4 - gap / 30);
+      return linkWeight(actor.slot, body.slot, long) * reach * (0.72 + body.player.attributes.firstTouch / 220);
+    },
     actor.player.id,
   );
 }
@@ -374,19 +400,37 @@ function markersOf(side: Side): Marker[] {
   return side.bodies.map((body) => ({ id: body.player.id, slotIndex: body.slotIndex, out: body.out, role: body.slot }));
 }
 
-function holderSpot(state: State, id: string): { x: number; y: number } {
-  const side = state.home.bodies.some((body) => body.player.id === id) || state.home.withdrawn.some((body) => body.player.id === id) ? state.home : state.away;
-  const plan = planOf(side.club);
-  const placed = placeTeam(markersOf(side), plan.formation, side.home ? "home" : "away", plan, { x: 50, y: 32 }, id, true);
-  return placed.find((marker) => marker.id === id) ?? { x: 50, y: 32 };
+function sideOf(state: State, id: string): Side {
+  const onHome = state.home.bodies.some((body) => body.player.id === id) || state.home.withdrawn.some((body) => body.player.id === id);
+  return onHome ? state.home : state.away;
 }
 
-/** The ball ends the action at the feet of whoever has it, so the picture follows the pass. */
+/** Where that player is standing on this step, so the ball can sit at their feet. */
+function liveSpot(state: State, id: string): { x: number; y: number } {
+  const side = sideOf(state, id);
+  const plan = planOf(side.club);
+  const previous = state.frames.length > 1 ? state.frames[state.frames.length - 2] : null;
+  const ball = previous ? { x: previous.bx, y: previous.by } : { x: 50, y: 32 };
+  const phase: PitchPhase = { zone: state.zone, step: state.actions.length, hasBall: state.attack === side };
+  const placed = placeTeam(markersOf(side), plan.formation, side.home ? "home" : "away", plan, ball, id, false, phase);
+  return placed.find((marker) => marker.id === id) ?? ball;
+}
+
+/** A goal leaves the ball in the net. Every other action leaves it with whoever has it now. */
 function settleBall(state: State): void {
   const frame = state.frames[state.frames.length - 1];
+  if (!frame) return;
+  if (frame.goal) {
+    const net = goalMouth(frame.home ? "home" : "away");
+    frame.bx = net.x;
+    frame.by = net.y;
+    frame.tx = net.x;
+    frame.ty = net.y;
+    return;
+  }
   const holder = state.holder;
-  if (!frame || !holder) return;
-  const spot = holderSpot(state, holder.player.id);
+  if (!holder) return;
+  const spot = liveSpot(state, holder.player.id);
   frame.bx = spot.x;
   frame.by = spot.y;
   frame.fx = spot.x;
@@ -459,14 +503,21 @@ function blank(card: Card = "none"): Pick<MatchAction, "penalty" | "card" | "inj
 }
 
 function pickDefender(rng: Rng, state: State, kind: ActionKind): Body | null {
+  const actor = state.holder;
+  const actorSpot = actor ? pitchShape(state.attack, actor) : { x: 50, y: 32 };
   return pickBody(rng, state.defend.bodies, (body) => {
     const position = body.slot;
-    if (position === "GK") return kind === "shot" || kind === "header" ? 0 : 1;
-    if (kind === "cross") return position === "LB" || position === "RB" ? 18 : position === "CB" ? 16 : position === "DM" ? 8 : 3;
-    if (kind === "dribble") return position === "CB" ? 16 : position === "LB" || position === "RB" || position === "DM" ? 14 : 4;
-    if (kind === "shot" || kind === "header") return position === "CB" ? 22 : position === "DM" ? 12 : 6;
-    if (state.zone === "own" || state.zone === "middle") return position === "DM" ? 18 : position === "CM" ? 14 : position === "CB" ? 12 : 5;
-    return position === "CB" ? 20 : position === "DM" ? 12 : 6;
+    let role = 4;
+    if (position === "GK") role = kind === "shot" || kind === "header" ? 0 : 1;
+    else if (kind === "cross") role = position === "LB" || position === "RB" ? 18 : position === "CB" ? 16 : position === "DM" ? 8 : 3;
+    else if (kind === "dribble") role = position === "CB" ? 16 : position === "LB" || position === "RB" || position === "DM" ? 14 : 4;
+    else if (kind === "shot" || kind === "header") role = position === "CB" ? 22 : position === "DM" ? 12 : 6;
+    else if (state.zone === "own" || state.zone === "middle") role = position === "DM" ? 18 : position === "CM" ? 14 : position === "CB" ? 12 : 5;
+    else role = position === "CB" ? 20 : position === "DM" ? 12 : 6;
+    const spot = pitchShape(state.defend, body);
+    const dist = Math.hypot(spot.x - actorSpot.x, (spot.y - actorSpot.y) * 1.2);
+    const close = Math.max(0.05, 2.4 - dist / 12);
+    return role * close;
   });
 }
 
@@ -978,7 +1029,6 @@ export function stepSession(session: MatchSession): void {
       state.clock = 45;
       state.added = 1;
       giveBall(state, state.away, "middle", rng);
-      settleBall(state);
       session.whistle = "half";
       return;
     }
@@ -1152,7 +1202,7 @@ function liveCondition(body: Body, clock: number): number {
   return clamp(Math.round(body.form.condition - gained * 0.9), 1, 100);
 }
 
-function sideView(side: Side, ball: { x: number; y: number }, holderId: string | null, clock: number): SideView {
+function sideView(side: Side, ball: { x: number; y: number }, holderId: string | null, clock: number, phase: PitchPhase): SideView {
   const plan = planOf(side.club);
   const slots = formationSlots(plan.formation);
   const slotViews: SlotView[] = slots.map(() => ({ id: null, fatigue: 0, condition: 0, injured: false, yellows: 0, out: false }));
@@ -1167,7 +1217,7 @@ function sideView(side: Side, ball: { x: number; y: number }, holderId: string |
       out: body.out,
     };
   }
-  const tokens = placeTeam(markersOf(side), plan.formation, side.home ? "home" : "away", plan, ball, holderId, true).map((placed) => {
+  const tokens = placeTeam(markersOf(side), plan.formation, side.home ? "home" : "away", plan, ball, holderId, false, phase).map((placed) => {
     const body = side.bodies.find((item) => item.player.id === placed.id);
     return {
       id: placed.id,
@@ -1228,11 +1278,16 @@ export function projectSession(session: MatchSession): SessionView {
     if (state.half === 1 && session.whistle !== "half") commentary = commentary.filter((line) => !line.text.includes("İlk yarı sona erdi"));
   }
   const action = state.actions[state.actions.length - 1];
-  const home = sideView(state.home, provisional, holderId, state.clock);
-  const away = sideView(state.away, provisional, holderId, state.clock);
-  spread([...home.tokens, ...away.tokens], new Set(holderId ? [holderId] : []));
-  const carrier = [...home.tokens, ...away.tokens].find((token) => token.id === holderId);
-  const ball = carrier ?? provisional;
+  const scoring = action?.result === "goal";
+  const attackHome = action?.result === "goal" ? action.teamId === state.home.club.id : state.attack === state.home;
+  const shapeBall = scoring ? { x: attackHome ? 82 : 18, y: 32 } : provisional;
+  const step = state.actions.length;
+  const pinId = scoring ? null : holderId;
+  const home = sideView(state.home, shapeBall, pinId, state.clock, { zone: scoring ? "box" : state.zone, step, hasBall: attackHome, loose: scoring });
+  const away = sideView(state.away, shapeBall, pinId, state.clock, { zone: scoring ? "box" : state.zone, step, hasBall: !attackHome, loose: scoring });
+  spread([...home.tokens, ...away.tokens], new Set(pinId ? [pinId] : []));
+  const carrier = pinId ? [...home.tokens, ...away.tokens].find((token) => token.id === pinId) : undefined;
+  const ball = scoring ? goalMouth(attackHome ? "home" : "away") : (carrier ?? provisional);
   return {
     finished: session.finished,
     whistle: session.whistle,
@@ -1242,7 +1297,7 @@ export function projectSession(session: MatchSession): SessionView {
     home,
     away,
     ball,
-    holderId,
+    holderId: pinId,
     arrow: null,
     flash: flashOf(action),
     commentary,
