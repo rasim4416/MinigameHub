@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PlayedMatch } from "../engine/calendar";
 import type { CareerSave, CommentaryLine } from "../engine/types";
 import Crest from "./Crest";
+import { MatchSpeedControl, type MatchSpeed } from "./LiveMatch";
 import Overlay from "./Overlay";
 
 function lineClass(line: CommentaryLine): string {
@@ -30,15 +31,16 @@ export default function MatchPlayback({
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const [shown, setShown] = useState(reduceMotion ? lines.length : 0);
   const [playing, setPlaying] = useState(!reduceMotion && lines.length > 0);
+  const [speed, setSpeed] = useState<MatchSpeed>(1);
   const listRef = useRef<HTMLUListElement>(null);
   const finished = shown >= lines.length;
 
   useEffect(() => {
     if (!playing || finished) return;
-    const wait = lines[shown]?.importance === "major" ? 1200 : 680;
+    const wait = Math.round((lines[shown]?.importance === "major" ? 1200 : 680) / speed);
     const timer = window.setTimeout(() => setShown((value) => value + 1), wait);
     return () => window.clearTimeout(timer);
-  }, [playing, shown, finished, lines]);
+  }, [playing, shown, finished, lines, speed]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -87,6 +89,7 @@ export default function MatchPlayback({
           ))}
         </ul>
         <div className="fb-modal__actions">
+          {!finished && <MatchSpeedControl speed={speed} onChange={setSpeed} />}
           {finished ? (
             <button type="button" className="fb-btn fb-btn--primary" onClick={onClose}>
               Kapat

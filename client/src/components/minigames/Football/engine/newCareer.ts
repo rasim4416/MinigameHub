@@ -147,6 +147,8 @@ export function createCareer(input: NewCareerInput, opts: { id: string; now: num
     finances: { balance: DIFFICULTIES[input.difficulty].startingBalance },
     heldMatch: null,
     trainingPlans: {},
+    trainingPrefs: null,
+    weekGains: [],
     inbox: [welcomeMail(input.startYear, 0)],
   };
 }

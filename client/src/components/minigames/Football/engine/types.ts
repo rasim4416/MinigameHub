@@ -358,7 +358,11 @@ export interface CareerSave {
   heldMatch: HeldMatch | null;
   /** Plans for the user's squad, keyed by `season:day`. A missing day is a rest day. */
   trainingPlans: Record<string, TrainingSession[]>;
-  /** Newest first. The overview shows these instead of the old league ladder. */
+  /** Monday-first template. Null until the user saves a week. */
+  trainingPrefs: TrainingPrefs | null;
+  /** Stat gains waiting for the Sunday report. */
+  weekGains: TrainingGainRecord[];
+  /** Newest first. Weekly reports, injuries and the user's own match. */
   inbox: ClubMail[];
 }
 
@@ -371,6 +375,16 @@ export interface TrainingSession {
   category: TrainingCategory;
   tempo: TrainingTempo;
   playerIds: string[];
+}
+
+/** Seven days, Monday first. An empty day is a rest day. */
+export interface TrainingPrefs {
+  days: TrainingSession[][];
+}
+
+export interface TrainingGainRecord {
+  playerId: string;
+  stat: StatId;
 }
 
 export interface ClubMail {

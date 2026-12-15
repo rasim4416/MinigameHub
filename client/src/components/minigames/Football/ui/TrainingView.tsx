@@ -20,6 +20,8 @@ import Overlay from "./Overlay";
 
 export default function TrainingView({ career }: { career: CareerSave }) {
   const setTrainingDay = useFootball((state) => state.setTrainingDay);
+  const saveTrainingPrefs = useFootball((state) => state.saveTrainingPrefs);
+  const fillTrainingWeek = useFootball((state) => state.fillTrainingWeek);
   const [weekShift, setWeekShift] = useState(0);
   const [picking, setPicking] = useState<{ day: number; index: number } | null>(null);
   const [editing, setEditing] = useState<{ day: number; index: number } | null>(null);
@@ -33,13 +35,24 @@ export default function TrainingView({ career }: { career: CareerSave }) {
           <h3 id="fb-train-title">Haftalık antrenman</h3>
           <p className="fb-muted">Her gün üç kategori seç, oyuncuları dağıt. Boş gün daha çok dinlendirir. Maç gününe program yazılmaz.</p>
         </div>
-        <div className="fb-train__nav">
-          <button type="button" className={`fb-btn fb-btn--small${weekShift === 0 ? " fb-btn--primary" : ""}`} onClick={() => setWeekShift(0)}>
-            Bu hafta
-          </button>
-          <button type="button" className={`fb-btn fb-btn--small${weekShift === 1 ? " fb-btn--primary" : ""}`} onClick={() => setWeekShift(1)}>
-            Sonraki hafta
-          </button>
+        <div className="fb-train__tools">
+          <div className="fb-train__nav">
+            <button type="button" className={`fb-btn fb-btn--small${weekShift === 0 ? " fb-btn--primary" : ""}`} onClick={() => setWeekShift(0)}>
+              Bu hafta
+            </button>
+            <button type="button" className={`fb-btn fb-btn--small${weekShift === 1 ? " fb-btn--primary" : ""}`} onClick={() => setWeekShift(1)}>
+              Sonraki hafta
+            </button>
+          </div>
+          <div className="fb-train__nav">
+            <button type="button" className="fb-btn fb-btn--small" data-testid="train-save-prefs" onClick={() => saveTrainingPrefs(monday)}>
+              Tercihlerimi kaydet
+            </button>
+            <button type="button" className="fb-btn fb-btn--small" data-testid="train-auto" onClick={() => fillTrainingWeek(monday)}>
+              Otomatik oluştur
+            </button>
+          </div>
+          {career.trainingPrefs && <p className="fb-muted">Tercih kayıtlı.</p>}
         </div>
       </header>
       <ol className="fb-train__days">

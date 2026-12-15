@@ -4,7 +4,7 @@ import { applyPlan, arrangeXI, completeSession, createSession, playOut, projectS
 import { axisValue, withPlan } from "../engine/match/plan";
 import { createCareer, type NewCareerInput } from "../engine/newCareer";
 import { Rng, randomSeedText } from "../engine/rng";
-import { writeTrainingDay } from "../engine/training";
+import { fillTrainingWeek as applyTrainingWeek, rememberTrainingWeek, writeTrainingDay } from "../engine/training";
 import type { CareerMeta, CareerSave, Club, MatchPlan, TrainingSession } from "../engine/types";
 import { squadOf } from "../engine/world";
 import * as db from "./db";
@@ -56,6 +56,8 @@ interface FootballState {
   setLivePlan: (plan: MatchPlan, touched: keyof MatchPlan) => void;
   applyXI: (ids: readonly (string | null)[]) => boolean;
   setTrainingDay: (day: number, sessions: readonly TrainingSession[]) => void;
+  saveTrainingPrefs: (monday: number) => void;
+  fillTrainingWeek: (monday: number) => void;
 }
 
 function newCareerId(): string {
@@ -227,6 +229,22 @@ export const useFootball = create<FootballState>()((set, get) => ({
     const career = get().career;
     if (!career) return;
     const next = writeTrainingDay(career, day, sessions);
+    if (next === career) return;
+    set({ career: next, saveState: "unsaved" });
+    void get().saveCareer();
+  },
+
+  saveTrainingPrefs: (monday) => {
+    const career = get().career;
+    if (!career) return;
+    set({ career: rememberTrainingWeek(career, monday), saveState: "unsaved" });
+    void get().saveCareer();
+  },
+
+  fillTrainingWeek: (monday) => {
+    const career = get().career;
+    if (!career) return;
+    const next = applyTrainingWeek(career, monday);
     if (next === career) return;
     set({ career: next, saveState: "unsaved" });
     void get().saveCareer();

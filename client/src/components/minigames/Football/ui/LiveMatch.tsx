@@ -16,6 +16,27 @@ import PlayerModal from "./PlayerModal";
 import TacticControls from "./match/TacticControls";
 
 const WEATHER: Record<string, string> = { clear: "Açık", rain: "Yağmur", wind: "Rüzgar", snow: "Kar" };
+const SPEEDS = [1, 2, 3] as const;
+export type MatchSpeed = (typeof SPEEDS)[number];
+
+export function MatchSpeedControl({ speed, onChange }: { speed: MatchSpeed; onChange: (speed: MatchSpeed) => void }) {
+  return (
+    <div className="fb-speed" role="group" aria-label="Maç hızı">
+      <span>Hız</span>
+      {SPEEDS.map((item) => (
+        <button
+          key={item}
+          type="button"
+          className={`fb-btn fb-btn--small${speed === item ? " fb-btn--primary" : ""}`}
+          aria-pressed={speed === item}
+          onClick={() => onChange(item)}
+        >
+          {item}×
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export default function LiveMatch() {
   const career = useFootball((state) => state.career);
@@ -26,16 +47,18 @@ export default function LiveMatch() {
   const setLivePlan = useFootball((state) => state.setLivePlan);
   const applyXI = useFootball((state) => state.applyXI);
   const [playing, setPlaying] = useState(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [speed, setSpeed] = useState<MatchSpeed>(1);
   const [subsOpen, setSubsOpen] = useState(false);
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
     if (!playing || !view || view.finished || subsOpen || view.whistle === "half") return;
-    const wait = reduce ? 40 : view.flash === "goal" || view.flash === "red" || view.flash === "penalty" || view.flash === "injury" ? 2400 : 1500;
+    const flash = view.flash === "goal" || view.flash === "red" || view.flash === "penalty" || view.flash === "injury";
+    const wait = Math.round((reduce ? 40 : flash ? 2400 : 1500) / speed);
     const timer = window.setTimeout(() => stepLive(), wait);
     return () => window.clearTimeout(timer);
-  }, [playing, view, subsOpen, reduce, stepLive]);
+  }, [playing, view, subsOpen, reduce, stepLive, speed]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -95,6 +118,7 @@ export default function LiveMatch() {
       {view.whistle === "half" && !view.finished && <p className="fb-banner">İlk yarı bitti.</p>}
       <Commentary lines={view.commentary} listRef={listRef} />
       <footer className="fb-stage__bar">
+        {!view.finished && <MatchSpeedControl speed={speed} onChange={setSpeed} />}
         {view.finished ? (
           <button type="button" className="fb-btn fb-btn--primary" onClick={closeLive}>
             Kapat
@@ -359,16 +383,17 @@ export function ReplayMatch({ careerClubId, match, onClose }: { careerClubId: st
   const frames = match.frames ?? [];
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(frames.length > 0);
+  const [speed, setSpeed] = useState<MatchSpeed>(1);
   const listRef = useRef<HTMLUListElement>(null);
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   useEffect(() => {
     if (!playing || index >= frames.length - 1) return;
     const frame = frames[index];
-    const wait = reduce ? 30 : frame?.goal || frame?.card === "red" ? 2200 : 1400;
+    const wait = Math.round((reduce ? 30 : frame?.goal || frame?.card === "red" ? 2200 : 1400) / speed);
     const timer = window.setTimeout(() => setIndex((value) => Math.min(frames.length - 1, value + 1)), wait);
     return () => window.clearTimeout(timer);
-  }, [playing, index, frames, reduce]);
+  }, [playing, index, frames, reduce, speed]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -418,6 +443,7 @@ export function ReplayMatch({ careerClubId, match, onClose }: { careerClubId: st
       </div>
       <Commentary lines={lines} listRef={listRef} />
       <footer className="fb-stage__bar">
+        <MatchSpeedControl speed={speed} onChange={setSpeed} />
         <button type="button" className="fb-btn" onClick={() => setPlaying((value) => !value)}>
           {playing && index < frames.length - 1 ? "Durdur" : "Devam"}
         </button>

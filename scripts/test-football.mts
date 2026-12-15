@@ -46,7 +46,7 @@ import {
 } from "../client/src/components/minigames/Football/engine/world.ts";
 import { processSeasonEnd } from "../client/src/components/minigames/Football/engine/lifecycle.ts";
 import { advanceDay, advanceToNextMatch, buildSeasonCalendar, clubSeasonLines, commitUserMatch, nextUserFixture, pendingUserMatch } from "../client/src/components/minigames/Football/engine/calendar.ts";
-import { applyTrainingDay, planKey, userMatchOn, writeTrainingDay } from "../client/src/components/minigames/Football/engine/training.ts";
+import { applyTrainingDay, fillTrainingWeek, planKey, rememberTrainingWeek, userMatchOn, writeTrainingDay } from "../client/src/components/minigames/Football/engine/training.ts";
 import { calendarDay, firstMatchDay, weekdayOf } from "../client/src/components/minigames/Football/engine/dates.ts";
 import { doubleRoundRobin } from "../client/src/components/minigames/Football/engine/fixtures.ts";
 import { narrate } from "../client/src/components/minigames/Football/engine/match/commentary.ts";
@@ -892,6 +892,14 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
 
   const red = narrate([sampleAction({ ...foul, card: "red", result: "foul" })], new Rng(3), ctx).find((line) => line.tone === "red");
   assert.ok(red && red.importance === "major" && red.text.includes("KIRMIZI"));
+
+  const corner = sampleAction({ playerId: "passer", opponentId: null, kind: "cross", result: "kept", zone: "wing", corner: true });
+  const tackle = sampleAction({ playerId: "scorer", opponentId: "fouler", kind: "dribble", result: "lost", zone: "attack" });
+  const rich = narrate([corner, tackle, pass, goal], new Rng(4), ctx);
+  assert.ok(rich.some((line) => /korner|köşe/i.test(line.text)));
+  assert.ok(rich.some((line) => line.text.includes("Emre Sert") || line.text.includes("Ali Gol")));
+  assert.ok(rich.filter((line) => line.tone === "goal").length === 1);
+  assert.ok(rich.length >= 6, "a move is told in more than the goal and the whistle");
 }
 
 {
@@ -925,12 +933,14 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
   let goals = 0;
   let highest = 0;
   let foundGoal = false;
+  let talk = 0;
   let redMatch: ReturnType<typeof playMatch> | null = null;
   const hops: number[] = [];
   for (let i = 0; i < 24; i++) {
     const played = playMatch(new Rng(hashSeed(`batch-${i}`)), { ...input, day: 40 + i });
     const total = played.result.homeGoals + played.result.awayGoals;
     goals += total;
+    talk += played.commentary.length;
     highest = Math.max(highest, played.result.homeGoals, played.result.awayGoals);
     assert.equal(played.commentary.filter((line) => line.text.includes("GOOOL")).length, total);
     const squadNames = new Set([...homeSquad, ...awaySquad].map(fullName));
@@ -991,6 +1001,7 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
   assert.ok(foundGoal, "a goal turned up");
   assert.ok(highest <= 9, `scoreline stayed plausible (${highest})`);
   assert.ok(goals / 24 > 0.6 && goals / 24 < 6, `goals per match ${ (goals / 24).toFixed(2) }`);
+  assert.ok(talk / 24 >= 12, `commentary stays full (${(talk / 24).toFixed(1)})`);
 
   const paint = (squad: Player[], value: number, tag: string): Player[] =>
     squad.map((player) => ({
@@ -1048,6 +1059,8 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
   assert.ok(migrated.world.clubs[current.userClubId].plan.formation);
   assert.equal(migrated.heldMatch, null);
   assert.deepEqual(migrated.trainingPlans, {});
+  assert.equal(migrated.trainingPrefs, null);
+  assert.deepEqual(migrated.weekGains, []);
   assert.equal(migrated.inbox[0]?.id, "welcome");
   assert.deepEqual(migrateSave(structuredClone(stripped)), migrated, "v3 migration is deterministic");
 }
@@ -1138,7 +1151,8 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
   assert.equal(rested.save.rngState, career.rngState, "a rest day still does not draw the career rng");
   assert.equal(rested.save.world.players[playerId].form.condition, 51);
   assert.equal(rested.save.world.players[playerId].form.fatigue, 32);
-  assert.ok(rested.save.inbox[0]?.title.includes("dinlenme"));
+  assert.equal(rested.save.inbox.length, career.inbox.length, "a rest day does not write a mail");
+  assert.deepEqual(rested.save.weekGains, []);
 
   const planned = writeTrainingDay(prime(career), 0, [
     { category: "physical", tempo: "light", playerIds: [playerId, playerId] },
@@ -1155,7 +1169,8 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
   }
   assert.ok(trainedForm.condition < rested.save.world.players[playerId].form.condition);
   assert.notEqual(trained.save.rngState, career.rngState);
-  assert.ok(trained.save.inbox[0]?.body.includes("Fiziksel"));
+  if (trainedForm.injuryDays > 0) assert.equal(trained.save.inbox[0]?.title, "Sakatlık");
+  else assert.equal(trained.save.inbox.some((mail) => mail.title === "Sakatlık" || mail.title.includes("antrenman")), false);
   assert.equal(writeTrainingDay(career, firstMatchDay(2026), [{ category: "technical", tempo: "medium", playerIds: [playerId] }]), career);
   assert.ok(userMatchOn(career, 2026, firstMatchDay(2026)));
 
@@ -1181,6 +1196,35 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
   for (const player of squadOf(world, career.userClubId)) {
     assert.ok(overall(player) <= player.potential + 8, `${player.lastName} stayed near potential`);
   }
+
+  const sunday = {
+    ...prime(career),
+    date: { season: 2026, day: 1 },
+    weekGains: [{ playerId, stat: "pace" as const }],
+  };
+  const reported = advanceDay(sunday);
+  assert.equal(reported.save.weekGains.length, 0);
+  assert.equal(reported.save.inbox[0]?.title, "Haftalık rapor");
+  assert.ok(reported.save.inbox[0]?.body.includes(fullName(squad.find((player) => player.id === playerId)!)));
+  assert.ok(reported.save.inbox[0]?.body.includes("Hız"));
+  assert.equal(reported.save.inbox.filter((mail) => mail.title.includes("dinlenme") || mail.title.includes("antrenman")).length, 0);
+
+  const monday = 2;
+  const shaped = writeTrainingDay(career, monday, [{ category: "technical", tempo: "heavy", playerIds: [playerId] }]);
+  const remembered = rememberTrainingWeek(shaped, monday);
+  assert.equal(remembered.trainingPrefs?.days[0][0].category, "technical");
+  assert.equal(remembered.trainingPrefs?.days[0][0].tempo, "heavy");
+  const cleared = writeTrainingDay(remembered, monday, []);
+  const filled = fillTrainingWeek(cleared, monday);
+  assert.equal(filled.trainingPlans[planKey(2026, monday)][0].category, "technical");
+  assert.deepEqual(filled.trainingPlans[planKey(2026, monday)][0].playerIds, [playerId]);
+  assert.equal(filled.trainingPlans[planKey(2026, firstMatchDay(2026))], undefined, "a match day stays empty");
+
+  const generated = fillTrainingWeek(career, monday);
+  assert.ok((generated.trainingPlans[planKey(2026, monday)] ?? []).length >= 2, "an automatic Monday has groups");
+  assert.deepEqual(generated.trainingPlans[planKey(2026, 4)], [], "Wednesday stays a rest day");
+  const used = new Set((generated.trainingPlans[planKey(2026, monday)] ?? []).flatMap((session) => session.playerIds));
+  assert.equal(used.size, (generated.trainingPlans[planKey(2026, monday)] ?? []).flatMap((session) => session.playerIds).length);
 }
 
 console.log("football: all tests passed");
