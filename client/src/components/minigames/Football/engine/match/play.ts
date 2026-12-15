@@ -21,6 +21,34 @@ const ZONE_WEIGHT: Record<Zone, Record<Position, number>> = {
   box: { GK: 0, CB: 4, LB: 5, RB: 5, DM: 5, CM: 7, AM: 12, LW: 10, RW: 10, ST: 28 },
 };
 
+/** Short passes stay with a neighbour: keeper to a centre-back, full-back to the winger. */
+const SHORT_LINK: Record<Position, Partial<Record<Position, number>>> = {
+  GK: { CB: 12, LB: 3, RB: 3 },
+  CB: { CB: 5, LB: 6, RB: 6, DM: 4, CM: 2, GK: 1 },
+  LB: { LW: 8, CM: 3, CB: 3, DM: 2, ST: 1 },
+  RB: { RW: 8, CM: 3, CB: 3, DM: 2, ST: 1 },
+  DM: { CM: 7, CB: 3, AM: 3, LB: 2, RB: 2 },
+  CM: { AM: 5, ST: 4, LW: 3, RW: 3, DM: 3, CM: 2 },
+  AM: { ST: 8, LW: 3, RW: 3, CM: 2 },
+  LW: { ST: 8, AM: 3, CM: 2, LB: 1 },
+  RW: { ST: 8, AM: 3, CM: 2, RB: 1 },
+  ST: { ST: 3, AM: 4, LW: 3, RW: 3, CM: 1 },
+};
+
+/** A long ball looks for someone further up, still a named teammate rather than a random shirt. */
+const LONG_LINK: Record<Position, Partial<Record<Position, number>>> = {
+  GK: { CB: 2, ST: 5, LW: 4, RW: 4, AM: 3 },
+  CB: { ST: 6, LW: 4, RW: 4, AM: 4, CM: 2 },
+  LB: { ST: 5, RW: 4, AM: 3 },
+  RB: { ST: 5, LW: 4, AM: 3 },
+  DM: { ST: 6, LW: 4, RW: 4, AM: 3 },
+  CM: { ST: 7, LW: 3, RW: 3 },
+  AM: { ST: 6 },
+  LW: { ST: 6 },
+  RW: { ST: 6 },
+  ST: { ST: 3, AM: 2 },
+};
+
 export interface PlayerEffect {
   playerId: string;
   form: PlayerForm;
@@ -259,14 +287,48 @@ function other(state: State, side: Side): Side {
   return side === state.home ? state.away : state.home;
 }
 
-function giveBall(state: State, side: Side, zone: Zone, rng: Rng): void {
+function giveBall(state: State, side: Side, zone: Zone, rng: Rng, prefer?: Body | null): void {
   state.attack = side;
   state.defend = other(state, side);
   state.zone = zone;
   state.move += 1;
   state.setPiece = false;
+  const claimed = prefer && !prefer.out && side.bodies.includes(prefer) ? prefer : null;
+  if (claimed) {
+    state.holder = claimed;
+    return;
+  }
+  if (zone === "own") {
+    const keeper = alive(side).find((body) => body.slot === "GK");
+    if (keeper) {
+      state.holder = keeper;
+      return;
+    }
+  }
   const holder = pickBody(rng, side.bodies, (body) => ZONE_WEIGHT[zone][body.slot] + 0.2);
   if (holder) state.holder = holder;
+}
+
+function linkWeight(from: Position, to: Position, long: boolean): number {
+  return (long ? LONG_LINK : SHORT_LINK)[from][to] ?? 0.45;
+}
+
+/** The next pass goes to a teammate the passer would actually look for. */
+function receiverFor(rng: Rng, side: Side, actor: Body, long: boolean): Body | null {
+  return pickBody(
+    rng,
+    side.bodies,
+    (body) => linkWeight(actor.slot, body.slot, long) * (0.72 + body.player.attributes.firstTouch / 220),
+    actor.player.id,
+  );
+}
+
+function zoneAfterPass(slot: Position, rng: Rng, from: Zone): Zone {
+  if (slot === "GK" || slot === "CB" || slot === "LB" || slot === "RB") return "own";
+  if (slot === "DM" || slot === "CM") return "middle";
+  if (slot === "LW" || slot === "RW") return from === "attack" || from === "box" || rng.chance(0.4) ? "attack" : "wing";
+  if (slot === "AM") return rng.chance(0.32) ? "box" : "attack";
+  return from === "middle" || from === "own" ? "attack" : rng.chance(0.55) ? "box" : "attack";
 }
 
 function mirror(zone: Zone): Zone {
@@ -274,15 +336,6 @@ function mirror(zone: Zone): Zone {
   if (zone === "attack" || zone === "box") return "own";
   if (zone === "wing") return "middle";
   return "middle";
-}
-
-function advanceZone(zone: Zone, kind: ActionKind, width: number, rng: Rng): Zone {
-  if (kind === "long") return rng.next() < 0.22 + width / 180 ? "wing" : "attack";
-  if (zone === "own") return "middle";
-  if (zone === "middle") return rng.next() < 0.22 + width / 220 ? "wing" : "attack";
-  if (zone === "wing") return rng.next() < 0.62 ? "attack" : "wing";
-  if (zone === "attack") return rng.next() < 0.42 ? "box" : "attack";
-  return "box";
 }
 
 function dribbleZone(zone: Zone, rng: Rng): Zone {
@@ -319,6 +372,27 @@ function slotIds(side: Side): string[] {
 
 function markersOf(side: Side): Marker[] {
   return side.bodies.map((body) => ({ id: body.player.id, slotIndex: body.slotIndex, out: body.out, role: body.slot }));
+}
+
+function holderSpot(state: State, id: string): { x: number; y: number } {
+  const side = state.home.bodies.some((body) => body.player.id === id) || state.home.withdrawn.some((body) => body.player.id === id) ? state.home : state.away;
+  const plan = planOf(side.club);
+  const placed = placeTeam(markersOf(side), plan.formation, side.home ? "home" : "away", plan, { x: 50, y: 32 }, id, true);
+  return placed.find((marker) => marker.id === id) ?? { x: 50, y: 32 };
+}
+
+/** The ball ends the action at the feet of whoever has it, so the picture follows the pass. */
+function settleBall(state: State): void {
+  const frame = state.frames[state.frames.length - 1];
+  const holder = state.holder;
+  if (!frame || !holder) return;
+  const spot = holderSpot(state, holder.player.id);
+  frame.bx = spot.x;
+  frame.by = spot.y;
+  frame.fx = spot.x;
+  frame.fy = spot.y;
+  frame.tx = spot.x;
+  frame.ty = spot.y;
 }
 
 function capture(state: State, action: MatchAction): PitchFrame {
@@ -652,7 +726,7 @@ function resolveCross(state: State, rng: Rng, actor: Body, corner: boolean): voi
     targetId: target?.player.id ?? null,
   });
   if (!placed || !target) {
-    giveBall(state, state.defend, "own", rng);
+    giveBall(state, state.defend, "own", rng, defender);
     return;
   }
   state.zone = "box";
@@ -700,7 +774,7 @@ function resolveDribble(state: State, rng: Rng, actor: Body): void {
   }
   const foulDuel = contestOf("dribbling", attackRating(state.attack, actor, "dribbling", state.clock, state.zone === "box" ? 1.15 : 0.85), "composure", defendRating(state.defend, defender, "composure", state.clock, 1.7));
   if (rng.chance(foulDuel.chance)) foul(state, rng, defender, actor, foulDuel);
-  else giveBall(state, state.defend, mirror(state.zone), rng);
+  else giveBall(state, state.defend, mirror(state.zone), rng, defender);
 }
 
 function resolvePass(state: State, rng: Rng, actor: Body, long: boolean): void {
@@ -720,10 +794,12 @@ function resolvePass(state: State, rng: Rng, actor: Body, long: boolean): void {
   const completed = rng.chance(duel.chance);
   let targetId: string | null = null;
   if (completed) {
-    state.zone = advanceZone(state.zone, long ? "long" : "pass", state.attack.club.tactic.width, rng);
-    const next = pickBody(rng, state.attack.bodies, (body) => ZONE_WEIGHT[state.zone][body.slot] + 0.2, actor.player.id);
+    const next = receiverFor(rng, state.attack, actor, long);
     targetId = next?.player.id ?? null;
-    if (next) state.holder = next;
+    if (next) {
+      state.holder = next;
+      state.zone = zoneAfterPass(next.slot, rng, state.zone);
+    }
   }
   log(state, {
     teamId: state.attack.club.id,
@@ -744,7 +820,7 @@ function resolvePass(state: State, rng: Rng, actor: Body, long: boolean): void {
       return;
     }
   }
-  giveBall(state, state.defend, long ? "middle" : mirror(state.zone), rng);
+  giveBall(state, state.defend, long ? "middle" : mirror(state.zone), rng, defender);
 }
 
 function closeSide(side: Side, goalsFor: number, goalsAgainst: number, scorers: Set<string>, clock: number): PlayerEffect[] {
@@ -787,6 +863,7 @@ export interface MatchSession {
 export interface SlotView {
   id: string | null;
   fatigue: number;
+  condition: number;
   injured: boolean;
   yellows: number;
   out: boolean;
@@ -805,6 +882,7 @@ export interface TokenView {
 export interface BenchView {
   id: string;
   fatigue: number;
+  condition: number;
   injured: boolean;
 }
 
@@ -827,6 +905,7 @@ export interface SessionView {
   home: SideView;
   away: SideView;
   ball: { x: number; y: number };
+  holderId: string | null;
   arrow: { x1: number; y1: number; x2: number; y2: number; shot: boolean } | null;
   flash: "goal" | "red" | "penalty" | "injury" | "corner" | "yellow" | null;
   commentary: CommentaryLine[];
@@ -899,6 +978,7 @@ export function stepSession(session: MatchSession): void {
       state.clock = 45;
       state.added = 1;
       giveBall(state, state.away, "middle", rng);
+      settleBall(state);
       session.whistle = "half";
       return;
     }
@@ -921,6 +1001,7 @@ export function stepSession(session: MatchSession): void {
   else if (kind === "dribble") resolveDribble(state, rng, actor);
   else resolvePass(state, rng, actor, kind === "long");
   state.clock += duration(kind, tempo);
+  settleBall(state);
 }
 
 export function playOut(session: MatchSession): void {
@@ -1065,21 +1146,28 @@ function liveFatigue(body: Body, clock: number): number {
   return clamp(body.form.fatigue + minutes * (0.22 + (100 - body.player.attributes.stamina) / 260), 0, 100);
 }
 
+/** Match fitness falls as the minutes pile up. A tired runner loses it faster. */
+function liveCondition(body: Body, clock: number): number {
+  const gained = Math.max(0, liveFatigue(body, clock) - body.form.fatigue);
+  return clamp(Math.round(body.form.condition - gained * 0.9), 1, 100);
+}
+
 function sideView(side: Side, ball: { x: number; y: number }, holderId: string | null, clock: number): SideView {
   const plan = planOf(side.club);
   const slots = formationSlots(plan.formation);
-  const slotViews: SlotView[] = slots.map(() => ({ id: null, fatigue: 0, injured: false, yellows: 0, out: false }));
+  const slotViews: SlotView[] = slots.map(() => ({ id: null, fatigue: 0, condition: 0, injured: false, yellows: 0, out: false }));
   for (const body of side.bodies) {
     if (body.slotIndex < 0 || body.slotIndex >= slotViews.length) continue;
     slotViews[body.slotIndex] = {
       id: body.player.id,
       fatigue: liveFatigue(body, clock),
+      condition: liveCondition(body, clock),
       injured: body.form.injuryDays > 0 || body.out,
       yellows: body.yellows,
       out: body.out,
     };
   }
-  const tokens = placeTeam(markersOf(side), plan.formation, side.home ? "home" : "away", plan, ball, holderId).map((placed) => {
+  const tokens = placeTeam(markersOf(side), plan.formation, side.home ? "home" : "away", plan, ball, holderId, true).map((placed) => {
     const body = side.bodies.find((item) => item.player.id === placed.id);
     return {
       id: placed.id,
@@ -1098,7 +1186,7 @@ function sideView(side: Side, ball: { x: number; y: number }, holderId: string |
     subsLeft: SUBS_MAX - side.subsUsed,
     slots: slotViews,
     tokens,
-    bench: side.bench.map((player) => ({ id: player.id, fatigue: player.form.fatigue, injured: player.form.injuryDays > 0 })),
+    bench: side.bench.map((player) => ({ id: player.id, fatigue: player.form.fatigue, condition: player.form.condition, injured: player.form.injuryDays > 0 })),
   };
 }
 
@@ -1124,8 +1212,8 @@ function flashOf(action: MatchAction | undefined): SessionView["flash"] {
 export function projectSession(session: MatchSession): SessionView {
   const state = session.state;
   const last = state.frames[state.frames.length - 1];
-  const ball = last ? { x: last.bx, y: last.by } : { x: 50, y: 32 };
   const holderId = state.holder?.player.id ?? null;
+  const provisional = last ? { x: last.bx, y: last.by } : { x: 50, y: 32 };
   const lines = narrate(state.actions, new Rng(session.talkSeed), {
     homeClubId: state.home.club.id,
     awayClubId: state.away.club.id,
@@ -1140,9 +1228,11 @@ export function projectSession(session: MatchSession): SessionView {
     if (state.half === 1 && session.whistle !== "half") commentary = commentary.filter((line) => !line.text.includes("İlk yarı sona erdi"));
   }
   const action = state.actions[state.actions.length - 1];
-  const home = sideView(state.home, ball, holderId, state.clock);
-  const away = sideView(state.away, ball, holderId, state.clock);
+  const home = sideView(state.home, provisional, holderId, state.clock);
+  const away = sideView(state.away, provisional, holderId, state.clock);
   spread([...home.tokens, ...away.tokens], new Set(holderId ? [holderId] : []));
+  const carrier = [...home.tokens, ...away.tokens].find((token) => token.id === holderId);
+  const ball = carrier ?? provisional;
   return {
     finished: session.finished,
     whistle: session.whistle,
@@ -1152,7 +1242,8 @@ export function projectSession(session: MatchSession): SessionView {
     home,
     away,
     ball,
-    arrow: last ? { x1: last.fx, y1: last.fy, x2: last.tx, y2: last.ty, shot: last.kind === "shot" || last.kind === "header" } : null,
+    holderId,
+    arrow: null,
     flash: flashOf(action),
     commentary,
     stats: statsOf(state.actions.map((item) => ({ ...item, corner: item.corner === true })), state.home.club.id),

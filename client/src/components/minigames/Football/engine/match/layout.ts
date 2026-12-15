@@ -52,7 +52,7 @@ export function placeTeam(
   hold = false,
 ): Placed[] {
   const slots = formationSlots(formation);
-  const press = plan.pressing === "high" ? 0.2 : plan.pressing === "low" ? 0.05 : 0.11;
+    const press = plan.pressing === "high" ? 0.12 : plan.pressing === "low" ? 0.04 : 0.08;
   const width = plan.width === "wide" ? 1.16 : plan.width === "narrow" ? 0.78 : 1;
   const depthPush = (plan.line === "high" ? 4.5 : plan.line === "deep" ? -4.5 : 0) + mentalityPush(plan.mentality);
   const sign = side === "home" ? 1 : -1;
@@ -64,17 +64,13 @@ export function placeTeam(
     let y = 32 + (slot.x - 50) * 0.5 * width;
     if (slot.role === "GK") {
       x = side === "home" ? 6 : 94;
-      y = 32 + (hold ? 0 : (ball.y - 32) * 0.08);
+      y = 32 + (ball.y - 32) * 0.05;
     } else {
       x += sign * depthPush * 0.55;
-      if (!hold) {
-        x += (ball.x - x) * press;
-        y += (ball.y - y) * press * 0.7;
-      }
-    }
-    if (!hold && member.id === holderId) {
-      x = ball.x - sign * 1.7;
-      y = ball.y;
+      const pull = hold ? 0.05 : press;
+      x += (ball.x - x) * pull;
+      y += (ball.y - y) * pull * 0.55;
+      if (member.id === holderId) x += sign * 1.1;
     }
     placed.push({ id: member.id, slotIndex: member.slotIndex, x: clamp(x, 3, 97), y: clamp(y, 3, 61) });
   }
