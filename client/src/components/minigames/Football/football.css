@@ -456,6 +456,8 @@ select.fb-input option { background: #0a1814; color: var(--fb-text); }
 .fb-inbox p { margin: 4px 0 0; white-space: pre-line; font-size: 13px; line-height: 1.45; color: var(--fb-muted); }
 
 .fb-train__head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.fb-train__tools { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
+.fb-train__tools .fb-muted { margin: 0; max-width: 280px; text-align: right; font-size: 12px; }
 .fb-train__nav { display: flex; gap: 6px; flex-shrink: 0; }
 .fb-train__days { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
 .fb-train-day { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px; border-radius: 12px; border: 1px solid var(--fb-line); background: rgba(0, 0, 0, 0.15); }
@@ -853,7 +855,8 @@ select.fb-input option { background: #0a1814; color: var(--fb-text); }
   .fb-club-banner__stats { width: 100%; }
   .fb-club-banner__stats div { flex: 1; }
   .fb-timebar { flex-wrap: wrap; }
-  .fb-train__head, .fb-train-day { display: flex; flex-direction: column; align-items: stretch; }
+  .fb-train__head, .fb-train-day, .fb-train__tools { display: flex; flex-direction: column; align-items: stretch; }
+  .fb-train__tools .fb-muted { max-width: none; text-align: left; }
   .fb-train-tempos, .fb-train-slots { grid-template-columns: 1fr; }
   .fb-fixture { grid-template-columns: 92px 1fr auto; }
 }
@@ -1184,7 +1187,9 @@ select.fb-input option { background: #0a1814; color: var(--fb-text); }
   background: rgba(255, 255, 255, 0.08);
 }
 .fb-bar b { display: block; height: 100%; border-radius: inherit; background: #86efac; }
-.fb-commentary--dock { max-height: 132px; margin: 0 12px; }
+.fb-commentary--dock { max-height: 200px; margin: 0 12px; }
+.fb-speed { display: flex; gap: 4px; align-items: center; margin-right: auto; }
+.fb-speed span { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fb-dim); }
 .fb-banner {
   margin: 0 12px;
   padding: 6px 10px;

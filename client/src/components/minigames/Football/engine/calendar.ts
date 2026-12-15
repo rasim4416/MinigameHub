@@ -150,7 +150,7 @@ export function advanceDay(save: CareerSave, options?: ClockOptions): { save: Ca
   if (save.heldMatch) return { save, report: { date: save.date, matches: [], season: null } };
 
   const spent = spendClubDay(save);
-  save = { ...save, world: spent.world, inbox: spent.inbox, rngState: spent.rngState };
+  save = { ...save, world: spent.world, inbox: spent.inbox, rngState: spent.rngState, weekGains: spent.weekGains };
 
   // 1. Advance the date.
   const date: GameDate = { season: save.date.season, day: save.date.day + 1 };

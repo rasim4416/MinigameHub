@@ -7,7 +7,7 @@ import { standingsFromEvents } from "./standings";
 import type { CareerMeta, CareerSave, Club, ClubIdentity, Difficulty, GameDate, Player, World } from "./types";
 import { generateWorld } from "./world";
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 type AnySave = Record<string, unknown> & { version: number };
 
@@ -61,6 +61,8 @@ const MIGRATIONS: Record<number, (save: AnySave) => AnySave> = {
     const date = save.date as { season: number; day: number };
     return { ...save, trainingPlans: {}, inbox: [welcomeMail(date.season, date.day)] };
   },
+  /** v6 mailed every day. v7 keeps a weekday template and the gains for the weekly report. */
+  6: (save) => ({ ...save, trainingPrefs: null, weekGains: [] }),
 };
 
 export class SaveFormatError extends Error {
@@ -108,6 +110,8 @@ function assertCurrentShape(save: AnySave): asserts save is AnySave & CareerSave
     isObject(standings.tables) &&
     isObject(save.finances) &&
     isObject(save.trainingPlans) &&
+    (save.trainingPrefs === null || (isObject(save.trainingPrefs) && Array.isArray(save.trainingPrefs.days))) &&
+    Array.isArray(save.weekGains) &&
     Array.isArray(save.inbox);
   if (!ok) throw new SaveFormatError("Kayıt dosyası bozuk görünüyor.");
 }

@@ -294,18 +294,6 @@ function Overview({ career }: { career: CareerSave }) {
             <dt>Kasa</dt>
             <dd>{formatMoney(career.finances.balance)}</dd>
           </div>
-          <div>
-            <dt>Ülkedeki kulüpler</dt>
-            <dd>{Object.keys(world.clubs).length}</dd>
-          </div>
-          <div>
-            <dt>Oyuncu havuzu</dt>
-            <dd>{Object.keys(world.players).length.toLocaleString("tr-TR")}</dd>
-          </div>
-          <div>
-            <dt>Dünya tohumu</dt>
-            <dd className="fb-mono">{career.seed}</dd>
-          </div>
         </dl>
       </section>
     </div>

@@ -1,8 +1,9 @@
+import { POSITION_ORDER, POSITIONS } from "./data/positions";
 import { calendarDay, MONTH_NAMES, WEEKDAY_NAMES } from "./dates";
 import { ageIn, fullName } from "./players";
 import { Rng } from "./rng";
 import { ALL_STATS, overall, overallStats, STAT_LABELS } from "./stats";
-import type { CareerSave, ClubMail, GameDate, Player, StatId, TrainingCategory, TrainingSession, TrainingTempo, World } from "./types";
+import type { CareerSave, ClubMail, GameDate, Player, StatId, TrainingCategory, TrainingGainRecord, TrainingSession, TrainingTempo, World } from "./types";
 import { squadOf } from "./world";
 
 export const TRAINING_CATEGORIES: readonly { id: TrainingCategory; label: string; hint: string }[] = [
@@ -197,57 +198,74 @@ function restSquad(world: World, clubId: string): World {
   return changed ? { ...world, players } : world;
 }
 
-function sessionSentence(world: World, session: TrainingSession, gains: readonly TrainingGain[], injuries: readonly TrainingInjury[]): string {
-  const ids = new Set(session.playerIds);
-  const grown = gains.filter((gain) => ids.has(gain.playerId));
-  const hurt = injuries.filter((injury) => ids.has(injury.playerId));
-  const names = (rows: readonly { playerId: string; extra: string }[]) =>
-    rows
-      .map((row) => {
-        const player = world.players[row.playerId];
-        return player ? `${fullName(player)} (${row.extra})` : row.extra;
-      })
-      .join(", ");
-  const bits = [`${categoryLabel(session.category)} · ${tempoLabel(session.tempo)} — ${session.playerIds.length} oyuncu.`];
-  if (grown.length > 0) bits.push(`Gelişen: ${names(grown.map((gain) => ({ playerId: gain.playerId, extra: STAT_LABELS[gain.stat] })))}.`);
-  else if (session.tempo === "heavy") bits.push("Kondisyon düştü.");
-  else bits.push("Gelişim sınırlı kaldı.");
-  if (hurt.length > 0) bits.push(`Sakat: ${names(hurt.map((injury) => ({ playerId: injury.playerId, extra: `${injury.days} gün` })))}.`);
-  return bits.join(" ");
+function injuryMail(world: World, injuries: readonly TrainingInjury[], season: number, day: number): ClubMail {
+  const lines = injuries.map((injury) => {
+    const player = world.players[injury.playerId];
+    const name = player ? fullName(player) : "Oyuncu";
+    return `${name} sakatlandı. ${injury.days} gün sahalardan uzak.`;
+  });
+  return { id: `injury-${season}-${day}`, season, day, title: "Sakatlık", body: lines.join("\n") };
+}
+
+function weeklyReportMail(world: World, gains: readonly TrainingGainRecord[], season: number, day: number): ClubMail {
+  const monday = Math.max(0, mondayOf({ season, day }));
+  const from = calendarDay({ season, day: monday });
+  const to = calendarDay({ season, day });
+  const span = `${from.day} ${MONTH_NAMES[from.month - 1]} – ${to.day} ${MONTH_NAMES[to.month - 1]}`;
+  const byPlayer = new Map<string, string[]>();
+  for (const gain of gains) {
+    const label = STAT_LABELS[gain.stat];
+    const list = byPlayer.get(gain.playerId) ?? [];
+    if (!list.includes(label)) list.push(label);
+    byPlayer.set(gain.playerId, list);
+  }
+  const lines = [...byPlayer].map(([id, stats]) => {
+    const player = world.players[id];
+    return `${player ? fullName(player) : "Oyuncu"}: ${stats.join(", ")}`;
+  });
+  const body = lines.length > 0 ? `${span}\n\nGelişen oyuncular:\n${lines.join("\n")}` : `${span}\n\nBu hafta gelişen oyuncu olmadı.`;
+  return { id: `week-${season}-${day}`, season, day, title: "Haftalık rapor", body };
+}
+
+function weekCloses(save: CareerSave, season: number, day: number): boolean {
+  if (calendarDay({ season, day }).weekday === 0) return true;
+  return save.calendar.events.some((event) => event.kind === "season_end" && event.season === season && event.day === day + 1);
 }
 
 /**
  * Lives the day the clock is about to leave. A rest day adds freshness and does
  * not draw the career rng. A planned session forks once, then trains.
+ * Gains wait for the Sunday report. An injury is mailed the same day.
  */
-export function spendClubDay(save: CareerSave): { world: World; inbox: ClubMail[]; rngState: number } {
+export function spendClubDay(save: CareerSave): { world: World; inbox: ClubMail[]; rngState: number; weekGains: TrainingGainRecord[] } {
   const { season, day } = save.date;
-  if (userMatchOn(save, season, day)) {
-    return { world: save.world, inbox: save.inbox, rngState: save.rngState };
+  let world = save.world;
+  let inbox = save.inbox;
+  let rngState = save.rngState;
+  let weekGains = save.weekGains.slice();
+
+  if (!userMatchOn(save, season, day)) {
+    const sessions = (save.trainingPlans[planKey(season, day)] ?? []).filter((session) => session.playerIds.length > 0);
+    if (sessions.length === 0) {
+      world = restSquad(world, save.userClubId);
+    } else {
+      const rng = new Rng(rngState);
+      const child = rng.fork(`antrenman:${season}:${day}`);
+      const report = applyTrainingDay(world, save.userClubId, sessions, child, season);
+      world = report.world;
+      rngState = rng.state;
+      if (report.gains.length > 0) {
+        weekGains = [...weekGains, ...report.gains.map((gain) => ({ playerId: gain.playerId, stat: gain.stat }))].slice(-80);
+      }
+      if (report.injuries.length > 0) inbox = pushMail(inbox, injuryMail(world, report.injuries, season, day));
+    }
   }
-  const sessions = (save.trainingPlans[planKey(season, day)] ?? []).filter((session) => session.playerIds.length > 0);
-  if (sessions.length === 0) {
-    const mail: ClubMail = {
-      id: `rest-${season}-${day}`,
-      season,
-      day,
-      title: `${dayName(season, day)} dinlenme`,
-      body: "Kadro antrenman yapmadı. Normal dinlenmenin yanında kondisyon belirgin şekilde toparlandı.",
-    };
-    return { world: restSquad(save.world, save.userClubId), inbox: pushMail(save.inbox, mail), rngState: save.rngState };
+
+  if (weekCloses(save, season, day)) {
+    inbox = pushMail(inbox, weeklyReportMail(world, weekGains, season, day));
+    weekGains = [];
   }
-  const rng = new Rng(save.rngState);
-  const child = rng.fork(`antrenman:${season}:${day}`);
-  const report = applyTrainingDay(save.world, save.userClubId, sessions, child, season);
-  const body = sessions.map((session) => sessionSentence(report.world, session, report.gains, report.injuries)).join("\n");
-  const mail: ClubMail = {
-    id: `train-${season}-${day}`,
-    season,
-    day,
-    title: `${dayName(season, day)} antrenmanı`,
-    body,
-  };
-  return { world: report.world, inbox: pushMail(save.inbox, mail), rngState: rng.state };
+  return { world, inbox, rngState, weekGains };
 }
 
 export function matchMail(save: CareerSave, homeClubId: string, awayClubId: string, homeGoals: number, awayGoals: number, season: number, day: number): ClubMail {
@@ -285,4 +303,77 @@ export function writeTrainingDay(save: CareerSave, day: number, sessions: readon
     clean.push({ category: session.category, tempo: TEMPO_IDS.has(session.tempo) ? session.tempo : "medium", playerIds });
   }
   return { ...save, trainingPlans: { ...save.trainingPlans, [planKey(season, day)]: clean } };
+}
+
+const AUTO_WEEK: readonly (readonly TrainingCategory[] | null)[] = [
+  ["physical", "technical", "mental"],
+  ["defending", "attacking", "mixed"],
+  null,
+  ["physical", "technical", "goalkeeping"],
+  null,
+  ["mixed", "mental", "attacking"],
+  null,
+];
+
+function chooseCategory(player: Player, categories: readonly TrainingCategory[]): TrainingCategory {
+  const line = POSITIONS[player.position].line;
+  const order: TrainingCategory[] =
+    player.position === "GK"
+      ? ["goalkeeping", "physical", "mental", "mixed", "technical"]
+      : line === "Defans"
+        ? ["defending", "physical", "mental", "mixed", "technical"]
+        : line === "Forvet"
+          ? ["attacking", "technical", "physical", "mental", "mixed"]
+          : ["mixed", "technical", "mental", "physical", "attacking", "defending"];
+  return order.find((category) => categories.includes(category)) ?? categories[0];
+}
+
+function sessionsForCategories(players: readonly Player[], categories: readonly TrainingCategory[]): TrainingSession[] {
+  const buckets = new Map<TrainingCategory, string[]>(categories.map((category) => [category, []]));
+  const healthy = players.filter((player) => player.form.injuryDays <= 0).slice().sort((a, b) => POSITION_ORDER.indexOf(a.position) - POSITION_ORDER.indexOf(b.position));
+  for (const player of healthy) buckets.get(chooseCategory(player, categories))!.push(player.id);
+  for (const category of categories) {
+    if (buckets.get(category)!.length > 0) continue;
+    const donor = categories
+      .filter((item) => item !== category && (buckets.get(item)?.length ?? 0) > 2)
+      .sort((a, b) => (buckets.get(b)?.length ?? 0) - (buckets.get(a)?.length ?? 0))[0];
+    if (!donor) continue;
+    const moved = buckets.get(donor)!.splice(-1, 1);
+    buckets.get(category)!.push(...moved);
+  }
+  return categories
+    .map((category) => ({ category, tempo: "medium" as const, playerIds: buckets.get(category) ?? [] }))
+    .filter((session) => session.playerIds.length > 0);
+}
+
+function autoWeek(save: CareerSave): TrainingSession[][] {
+  const squad = squadOf(save.world, save.userClubId);
+  return AUTO_WEEK.map((categories) => (categories ? sessionsForCategories(squad, categories) : []));
+}
+
+function copySessions(sessions: readonly TrainingSession[]): TrainingSession[] {
+  return sessions.map((session) => ({ ...session, playerIds: [...session.playerIds] }));
+}
+
+/** Stores the visible week as the repeating template. Days before the season keep the previous template. */
+export function rememberTrainingWeek(save: CareerSave, monday: number): CareerSave {
+  const previous = save.trainingPrefs?.days ?? Array.from({ length: 7 }, () => []);
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const day = monday + index;
+    if (day < 0) return copySessions(previous[index] ?? []);
+    return copySessions(save.trainingPlans[planKey(save.date.season, day)] ?? []);
+  });
+  return { ...save, trainingPrefs: { days } };
+}
+
+/** Fills the open days of a week from the saved template, or from a balanced week when none is saved. */
+export function fillTrainingWeek(save: CareerSave, monday: number): CareerSave {
+  const days = save.trainingPrefs?.days?.length === 7 ? save.trainingPrefs.days : autoWeek(save);
+  let next = save;
+  for (let index = 0; index < 7; index++) {
+    const day = monday + index;
+    if (day < next.date.day) continue;
+    next = writeTrainingDay(next, day, days[index] ?? []);
+  }
+  return next;
 }
