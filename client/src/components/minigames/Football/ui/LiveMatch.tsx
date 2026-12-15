@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { PlayedMatch } from "../engine/calendar";
 import { formationSlots } from "../engine/match/formations";
-import { placeTeam, spread } from "../engine/match/layout";
+import { placeTeam, spread, type PitchPhase } from "../engine/match/layout";
+import type { Zone } from "../engine/match/types";
 import { BALANCED_PLAN } from "../engine/match/plan";
 import { POSITIONS } from "../engine/data/positions";
 import type { CommentaryLine, FormationId, MatchPlan, PitchFrame, Player } from "../engine/types";
@@ -443,13 +444,26 @@ function replayTokens(frames: readonly PitchFrame[], index: number, homeFallback
     if (awayShape) awayFormation = awayShape;
   }
   const frame = frames[Math.min(index, frames.length - 1)];
-  const ball = { x: frame.bx, y: frame.by };
+  const scoring = frame.goal;
+  const shape = scoring ? { x: frame.home ? 82 : 18, y: 32 } : { x: frame.bx, y: frame.by };
   const homePlan = { ...BALANCED_PLAN, formation: homeFormation };
   const awayPlan = { ...BALANCED_PLAN, formation: awayFormation };
-  const home = placeSquad(homeXI ?? [], homeFormation, "home", homePlan, ball, frame.actorId);
-  const away = placeSquad(awayXI ?? [], awayFormation, "away", awayPlan, ball, frame.actorId);
-  spread([...home, ...away], new Set(frame.actorId ? [frame.actorId] : []));
+  const homePhase: PitchPhase = { zone: scoring ? "box" : zoneNear(shape, "home"), step: index + 1, hasBall: scoring ? frame.home : frame.bx >= 48, loose: scoring };
+  const awayPhase: PitchPhase = { zone: scoring ? "box" : zoneNear(shape, "away"), step: index + 1, hasBall: scoring ? !frame.home : frame.bx < 48, loose: scoring };
+  const pin = scoring ? null : frame.actorId;
+  const home = placeSquad(homeXI ?? [], homeFormation, "home", homePlan, shape, pin, homePhase);
+  const away = placeSquad(awayXI ?? [], awayFormation, "away", awayPlan, shape, pin, awayPhase);
+  spread([...home, ...away], new Set(pin ? [pin] : []));
   return { home, away };
+}
+
+function zoneNear(ball: { x: number; y: number }, side: "home" | "away"): Zone {
+  const depth = side === "home" ? ball.x : 100 - ball.x;
+  if (depth > 78) return "box";
+  if (depth > 64) return "attack";
+  if (depth > 50) return "wing";
+  if (depth > 34) return "middle";
+  return "own";
 }
 
 function placeSquad(
@@ -458,11 +472,12 @@ function placeSquad(
   side: "home" | "away",
   plan: MatchPlan,
   ball: { x: number; y: number },
-  holderId: string,
+  holderId: string | null,
+  phase: PitchPhase,
 ) {
   const slots = formationSlots(formation);
   const members = ids
     .map((id, slotIndex) => ({ id, slotIndex, out: id === "", role: slots[slotIndex]?.role ?? "CM" }))
     .filter((member) => member.id);
-  return placeTeam(members, formation, side, plan, ball, holderId, true).map((token) => ({ ...token, fatigue: 0, injured: false }));
+  return placeTeam(members, formation, side, plan, ball, holderId, false, phase).map((token) => ({ ...token, fatigue: 0, injured: false }));
 }
