@@ -46,6 +46,7 @@ import {
 } from "../client/src/components/minigames/Football/engine/world.ts";
 import { processSeasonEnd } from "../client/src/components/minigames/Football/engine/lifecycle.ts";
 import { advanceDay, advanceToNextMatch, buildSeasonCalendar, clubSeasonLines, commitUserMatch, nextUserFixture, pendingUserMatch } from "../client/src/components/minigames/Football/engine/calendar.ts";
+import { applyTrainingDay, planKey, userMatchOn, writeTrainingDay } from "../client/src/components/minigames/Football/engine/training.ts";
 import { calendarDay, firstMatchDay, weekdayOf } from "../client/src/components/minigames/Football/engine/dates.ts";
 import { doubleRoundRobin } from "../client/src/components/minigames/Football/engine/fixtures.ts";
 import { narrate } from "../client/src/components/minigames/Football/engine/match/commentary.ts";
@@ -1046,6 +1047,8 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
   assert.ok(migrated.world.clubs[current.userClubId].tactic);
   assert.ok(migrated.world.clubs[current.userClubId].plan.formation);
   assert.equal(migrated.heldMatch, null);
+  assert.deepEqual(migrated.trainingPlans, {});
+  assert.equal(migrated.inbox[0]?.id, "welcome");
   assert.deepEqual(migrateSave(structuredClone(stripped)), migrated, "v3 migration is deterministic");
 }
 
@@ -1119,6 +1122,65 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
   assert.equal(committed.heldMatch, null);
   const stored = committed.calendar.events.find((event) => event.id === waiting!.id);
   assert.ok(stored && stored.kind === "match" && stored.result && stored.frames && stored.frames.length > 10);
+}
+
+{
+  const career = createCareer(baseInput(), { id: "train", now: 30 });
+  const squad = squadOf(career.world, career.userClubId);
+  const playerId = squad[0].id;
+  const prime = (save: typeof career) => {
+    const players = { ...save.world.players };
+    const player = players[playerId];
+    players[playerId] = { ...player, form: { ...player.form, condition: 40, fatigue: 40, injuryDays: 0 } };
+    return { ...save, world: { ...save.world, players } };
+  };
+  const rested = advanceDay(prime(career));
+  assert.equal(rested.save.rngState, career.rngState, "a rest day still does not draw the career rng");
+  assert.equal(rested.save.world.players[playerId].form.condition, 51);
+  assert.equal(rested.save.world.players[playerId].form.fatigue, 32);
+  assert.ok(rested.save.inbox[0]?.title.includes("dinlenme"));
+
+  const planned = writeTrainingDay(prime(career), 0, [
+    { category: "physical", tempo: "light", playerIds: [playerId, playerId] },
+    { category: "physical", tempo: "heavy", playerIds: [squad[1].id] },
+  ]);
+  assert.equal(planned.trainingPlans[planKey(2026, 0)].length, 1, "a day keeps one of each category");
+  assert.deepEqual(planned.trainingPlans[planKey(2026, 0)][0].playerIds, [playerId]);
+  const trained = advanceDay(planned);
+  const trainedForm = trained.save.world.players[playerId].form;
+  if (trainedForm.injuryDays > 0) assert.ok(trainedForm.injuryDays >= 1);
+  else {
+    assert.equal(trainedForm.condition, 41);
+    assert.equal(trainedForm.fatigue, 41);
+  }
+  assert.ok(trainedForm.condition < rested.save.world.players[playerId].form.condition);
+  assert.notEqual(trained.save.rngState, career.rngState);
+  assert.ok(trained.save.inbox[0]?.body.includes("Fiziksel"));
+  assert.equal(writeTrainingDay(career, firstMatchDay(2026), [{ category: "technical", tempo: "medium", playerIds: [playerId] }]), career);
+  assert.ok(userMatchOn(career, 2026, firstMatchDay(2026)));
+
+  let world = career.world;
+  const rng = new Rng(7);
+  let gains = 0;
+  let injuries = 0;
+  const everyone = squad.map((player) => player.id);
+  for (let step = 0; step < 24; step++) {
+    const report = applyTrainingDay(
+      world,
+      career.userClubId,
+      [{ category: "mixed", tempo: "heavy", playerIds: everyone }],
+      rng.fork(`drill-${step}`),
+      career.date.season,
+    );
+    world = report.world;
+    gains += report.gains.length;
+    injuries += report.injuries.length;
+  }
+  assert.ok(gains > 0, "heavy sessions raise stats");
+  assert.ok(injuries > 0, "heavy sessions can injure");
+  for (const player of squadOf(world, career.userClubId)) {
+    assert.ok(overall(player) <= player.potential + 8, `${player.lastName} stayed near potential`);
+  }
 }
 
 console.log("football: all tests passed");

@@ -6,7 +6,8 @@ import { processSeasonEnd } from "./lifecycle";
 import { playMatch, type MatchPlayed } from "./match/play";
 import { Rng } from "./rng";
 import { applyMovements, standingsFromEvents, type ClubMove } from "./standings";
-import type { Calendar, CalendarEvent, CareerSave, CommentaryLine, GameDate, HeldMatch, MatchEvent, MatchResult, PitchFrame, Standings, Weather, World } from "./types";
+import type { Calendar, CalendarEvent, CareerSave, ClubMail, CommentaryLine, GameDate, HeldMatch, MatchEvent, MatchResult, PitchFrame, Standings, Weather, World } from "./types";
+import { matchMail, pushMail, spendClubDay } from "./training";
 import { divisionOf, squadOf } from "./world";
 
 export interface PlayedMatch {
@@ -148,6 +149,9 @@ export interface ClockOptions {
 export function advanceDay(save: CareerSave, options?: ClockOptions): { save: CareerSave; report: DayReport } {
   if (save.heldMatch) return { save, report: { date: save.date, matches: [], season: null } };
 
+  const spent = spendClubDay(save);
+  save = { ...save, world: spent.world, inbox: spent.inbox, rngState: spent.rngState };
+
   // 1. Advance the date.
   const date: GameDate = { season: save.date.season, day: save.date.day + 1 };
 
@@ -200,6 +204,10 @@ export function advanceDay(save: CareerSave, options?: ClockOptions): { save: Ca
     });
   }
 
+  let inbox = save.inbox;
+  const mine = played.find((match) => match.homeClubId === save.userClubId || match.awayClubId === save.userClubId);
+  if (mine) inbox = pushMatchMail(save, mine, date, inbox);
+
   let events: CalendarEvent[] = save.calendar.events.map((event) => {
     const result = scores.get(event.id);
     if (!result || event.kind !== "match") return event;
@@ -248,9 +256,13 @@ export function advanceDay(save: CareerSave, options?: ClockOptions): { save: Ca
   }
 
   return {
-    save: { ...save, date: finalDate, world, calendar: { events }, standings, rngState: rng.state, heldMatch: held },
+    save: { ...save, date: finalDate, world, calendar: { events }, standings, rngState: rng.state, heldMatch: held, inbox },
     report: { date: finalDate, matches: played, season: recap },
   };
+}
+
+function pushMatchMail(save: CareerSave, match: PlayedMatch, date: GameDate, inbox: ClubMail[]): ClubMail[] {
+  return pushMail(inbox, matchMail(save, match.homeClubId, match.awayClubId, match.result.homeGoals, match.result.awayGoals, date.season, date.day));
 }
 
 /** Writes the user's match onto the day that was left open for the lineup. */
@@ -271,12 +283,21 @@ export function commitUserMatch(save: CareerSave, played: MatchPlayed): CareerSa
   });
   const country = findCountry(world.countryId);
   if (!country) throw new Error(`Unknown country ${world.countryId}.`);
+  const fixture = events.find((event) => event.id === held.eventId);
+  const inbox =
+    fixture && fixture.kind === "match" && fixture.result
+      ? pushMail(
+          save.inbox,
+          matchMail(save, fixture.homeClubId, fixture.awayClubId, fixture.result.homeGoals, fixture.result.awayGoals, fixture.season, fixture.day),
+        )
+      : save.inbox;
   return {
     ...save,
     world,
     calendar: { events },
     standings: standingsFromEvents(world, events, country),
     heldMatch: null,
+    inbox,
   };
 }
 

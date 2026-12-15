@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { CalendarDays, Landmark, MapPin, Trophy, Wallet } from "lucide-react";
 import { nextUserFixture, type PlayedMatch } from "../engine/calendar";
 import { findCity, findCountry } from "../engine/data/countries";
-import { formatGameDate, formatShortDate } from "../engine/dates";
+import { calendarDay, formatGameDate, formatShortDate, MONTH_NAMES, WEEKDAY_NAMES } from "../engine/dates";
 import { DIFFICULTIES, seasonLabel } from "../engine/newCareer";
 import type { CareerSave } from "../engine/types";
 import { divisionOf, squadOf, teamStrength, userClubOf } from "../engine/world";
@@ -18,12 +18,14 @@ import PreMatch from "./PreMatch";
 import SeasonRecap from "./SeasonRecap";
 import SquadView from "./SquadView";
 import { FormPips } from "./StandingsTable";
+import TrainingView from "./TrainingView";
 
-type Section = "overview" | "squad" | "league" | "calendar";
+type Section = "overview" | "squad" | "training" | "league" | "calendar";
 
 const SECTIONS: readonly { id: Section | null; label: string }[] = [
   { id: "overview", label: "Genel Bakış" },
   { id: "squad", label: "Kadro" },
+  { id: "training", label: "Antrenman" },
   { id: "league", label: "Lig" },
   { id: "calendar", label: "Takvim" },
   { id: null, label: "Taktik" },
@@ -117,6 +119,7 @@ export default function CareerDashboard({ career }: { career: CareerSave }) {
 
       {section === "overview" && <Overview career={career} />}
       {section === "squad" && <SquadView world={world} clubId={career.userClubId} season={season} />}
+      {section === "training" && <TrainingView career={career} />}
       {section === "league" && <LeagueView career={career} />}
       {section === "calendar" && <CalendarView career={career} />}
     </div>
@@ -209,13 +212,38 @@ function Score({ match, career }: { match: PlayedMatch; career: CareerSave }) {
   );
 }
 
+function mailDate(season: number, day: number): string {
+  const civil = calendarDay({ season, day });
+  return `${WEEKDAY_NAMES[civil.weekday]} ${civil.day} ${MONTH_NAMES[civil.month - 1]}`;
+}
+
+function Inbox({ career }: { career: CareerSave }) {
+  const letters = career.inbox;
+  return (
+    <section className="fb-card fb-inbox" data-testid="inbox" aria-labelledby="fb-inbox-title">
+      <h3 id="fb-inbox-title">Gelen mailler</h3>
+      {letters.length === 0 ? (
+        <p className="fb-muted">Henüz mektup yok.</p>
+      ) : (
+        <ul>
+          {letters.map((mail) => (
+            <li key={mail.id}>
+              <header>
+                <strong>{mail.title}</strong>
+                <time>{mailDate(mail.season, mail.day)}</time>
+              </header>
+              <p>{mail.body}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function Overview({ career }: { career: CareerSave }) {
   const { world } = career;
-  const country = findCountry(world.countryId);
-  const ladder = [...(country?.pyramid.map((t) => t.name) ?? [])].reverse().concat("Şampiyonlar Ligi");
   const division = divisionOf(world, career.userClubId);
-  const tier = division?.tier ?? country?.pyramid.length ?? 1;
-  const currentRung = (country?.pyramid.length ?? 1) - tier;
   const strength = teamStrength(squadOf(world, career.userClubId));
   const row = division ? career.standings.tables[division.id]?.find((item) => item.clubId === career.userClubId) : undefined;
   const next = nextUserFixture(career);
@@ -223,26 +251,7 @@ function Overview({ career }: { career: CareerSave }) {
 
   return (
     <div className="fb-overview">
-      <section className="fb-card fb-ladder" aria-labelledby="fb-ladder-title">
-        <h3 id="fb-ladder-title">Zirveye giden yol</h3>
-        <p className="fb-muted">Her sezon bir üst lige çıkmak için mücadele et. Son durak: Şampiyonlar Ligi.</p>
-        <ol className="fb-ladder__rungs">
-          {ladder
-            .map((name, i) => ({ name, i }))
-            .reverse()
-            .map(({ name, i }) => (
-              <li
-                key={name}
-                className={`fb-rung${i === currentRung ? " is-current" : ""}${i === ladder.length - 1 ? " is-goal" : ""}`}
-              >
-                <span className="fb-rung__dot" aria-hidden />
-                <span className="fb-rung__name">{name}</span>
-                {i === currentRung && <span className="fb-rung__tag">Buradasın</span>}
-                {i === ladder.length - 1 && <span className="fb-rung__tag fb-rung__tag--goal">Hedef</span>}
-              </li>
-            ))}
-        </ol>
-      </section>
+      <Inbox career={career} />
 
       <section className="fb-card fb-desk" aria-labelledby="fb-desk-title">
         <h3 id="fb-desk-title">Başkanlık masası</h3>

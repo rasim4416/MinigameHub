@@ -1,12 +1,13 @@
 import { buildSeasonCalendar } from "./calendar";
 import { ANADOLU, findCountry } from "./data/countries";
 import { ensureMatchState, ensurePlans } from "./form";
+import { welcomeMail } from "./training";
 import { Rng } from "./rng";
 import { standingsFromEvents } from "./standings";
 import type { CareerMeta, CareerSave, Club, ClubIdentity, Difficulty, GameDate, Player, World } from "./types";
 import { generateWorld } from "./world";
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 type AnySave = Record<string, unknown> & { version: number };
 
@@ -55,6 +56,11 @@ const MIGRATIONS: Record<number, (save: AnySave) => AnySave> = {
     const world = ensurePlans(save.world as World);
     return { ...save, world, heldMatch: null };
   },
+  /** v5 had no weekly training plan and no inbox. v6 adds both without touching the career rng. */
+  5: (save) => {
+    const date = save.date as { season: number; day: number };
+    return { ...save, trainingPlans: {}, inbox: [welcomeMail(date.season, date.day)] };
+  },
 };
 
 export class SaveFormatError extends Error {
@@ -100,7 +106,9 @@ function assertCurrentShape(save: AnySave): asserts save is AnySave & CareerSave
     Array.isArray(calendar.events) &&
     isObject(standings) &&
     isObject(standings.tables) &&
-    isObject(save.finances);
+    isObject(save.finances) &&
+    isObject(save.trainingPlans) &&
+    Array.isArray(save.inbox);
   if (!ok) throw new SaveFormatError("Kayıt dosyası bozuk görünüyor.");
 }
 

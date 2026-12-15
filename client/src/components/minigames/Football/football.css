@@ -448,25 +448,67 @@ select.fb-input option { background: #0a1814; color: var(--fb-text); }
 
 .fb-overview { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 
-.fb-ladder__rungs { position: relative; display: flex; flex-direction: column; gap: 4px; margin: 14px 0 0; padding: 0; list-style: none; }
-.fb-ladder__rungs::before {
-  content: "";
-  position: absolute;
-  left: 11px;
-  top: 14px;
-  bottom: 14px;
-  width: 2px;
-  background: linear-gradient(180deg, #fde047, var(--fb-line-strong) 30%, var(--fb-line-strong));
+.fb-inbox ul { display: flex; flex-direction: column; gap: 8px; max-height: 460px; margin: 12px 0 0; padding: 0; overflow: auto; list-style: none; }
+.fb-inbox li { padding: 10px 12px; border-radius: 10px; background: var(--fb-sunken); border: 1px solid var(--fb-line); }
+.fb-inbox header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.fb-inbox strong { font-size: 14px; }
+.fb-inbox time { flex-shrink: 0; font-size: 11px; font-weight: 700; color: var(--fb-dim); }
+.fb-inbox p { margin: 4px 0 0; white-space: pre-line; font-size: 13px; line-height: 1.45; color: var(--fb-muted); }
+
+.fb-train__head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.fb-train__nav { display: flex; gap: 6px; flex-shrink: 0; }
+.fb-train__days { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.fb-train-day { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px; border-radius: 12px; border: 1px solid var(--fb-line); background: rgba(0, 0, 0, 0.15); }
+.fb-train-day.is-today { border-color: color-mix(in srgb, var(--fb-from) 70%, white); }
+.fb-train-day.is-past { opacity: 0.72; }
+.fb-train-day__when { display: flex; flex-direction: column; gap: 1px; }
+.fb-train-day__when strong { font-size: 14px; }
+.fb-train-day__when span, .fb-train-day__when em { font-size: 12px; font-style: normal; color: var(--fb-dim); }
+.fb-train-day.is-today .fb-train-day__when em { color: var(--fb-from); font-weight: 800; }
+.fb-train-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.fb-train-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 52px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px dashed var(--fb-line-strong);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--fb-muted);
+  text-align: left;
 }
-.fb-rung { position: relative; display: flex; align-items: center; gap: 12px; padding: 7px 10px 7px 4px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--fb-muted); }
-.fb-rung__dot { position: relative; z-index: 1; width: 16px; height: 16px; margin-left: 4px; border-radius: 50%; border: 2px solid var(--fb-line-strong); background: #06140f; }
-.fb-rung__name { flex: 1; }
-.fb-rung__tag { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; color: #052e1c; background: linear-gradient(135deg, var(--fb-from), var(--fb-to)); }
-.fb-rung__tag--goal { background: linear-gradient(135deg, #fde047, #f59e0b); color: #422006; }
-.fb-rung.is-current { color: var(--fb-text); background: color-mix(in srgb, var(--fb-to) 12%, transparent); }
-.fb-rung.is-current .fb-rung__dot { border-color: var(--fb-from); background: var(--fb-from); box-shadow: 0 0 0 4px color-mix(in srgb, var(--fb-from) 25%, transparent); }
-.fb-rung.is-goal { color: #fef08a; }
-.fb-rung.is-goal .fb-rung__dot { border-color: #fde047; }
+.fb-train-slot.is-set { border-style: solid; color: var(--fb-text); background: color-mix(in srgb, var(--fb-to) 16%, transparent); }
+.fb-train-slot strong { font-size: 13px; }
+.fb-train-slot span { font-size: 11px; color: var(--fb-dim); }
+.fb-train-slot:disabled { cursor: default; }
+.fb-train-pick { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; }
+.fb-train-rest { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--fb-dim); }
+.fb-train-match {
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  color: #422006;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+.fb-train-sheet { width: min(680px, 100%); max-height: min(86vh, 760px); display: flex; flex-direction: column; }
+.fb-train-tempos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.fb-train-tempo { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--fb-line); background: var(--fb-sunken); color: var(--fb-muted); text-align: left; }
+.fb-train-tempo.is-on { border-color: transparent; color: #052e1c; background: linear-gradient(135deg, var(--fb-from), var(--fb-to)); }
+.fb-train-tempo strong { font-size: 13px; }
+.fb-train-tempo span { font-size: 11px; line-height: 1.35; }
+.fb-train-tempo.is-on span { color: #064e3b; }
+.fb-train-squad { flex: 1; min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.fb-train-squad li + li { margin-top: 4px; }
+.fb-train-squad label { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; background: var(--fb-sunken); }
+.fb-train-squad label.is-blocked { opacity: 0.5; }
+.fb-train-squad span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; }
+.fb-train-squad em { font-style: normal; font-size: 11px; color: var(--fb-dim); }
 
 .fb-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 0; }
 .fb-facts div { padding: 10px 12px; border-radius: 10px; background: var(--fb-sunken); border: 1px solid var(--fb-line); min-width: 0; }
@@ -811,6 +853,8 @@ select.fb-input option { background: #0a1814; color: var(--fb-text); }
   .fb-club-banner__stats { width: 100%; }
   .fb-club-banner__stats div { flex: 1; }
   .fb-timebar { flex-wrap: wrap; }
+  .fb-train__head, .fb-train-day { display: flex; flex-direction: column; align-items: stretch; }
+  .fb-train-tempos, .fb-train-slots { grid-template-columns: 1fr; }
   .fb-fixture { grid-template-columns: 92px 1fr auto; }
 }
 
