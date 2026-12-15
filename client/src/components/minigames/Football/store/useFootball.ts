@@ -4,7 +4,8 @@ import { applyPlan, arrangeXI, completeSession, createSession, playOut, projectS
 import { axisValue, withPlan } from "../engine/match/plan";
 import { createCareer, type NewCareerInput } from "../engine/newCareer";
 import { Rng, randomSeedText } from "../engine/rng";
-import type { CareerMeta, CareerSave, Club, MatchPlan } from "../engine/types";
+import { writeTrainingDay } from "../engine/training";
+import type { CareerMeta, CareerSave, Club, MatchPlan, TrainingSession } from "../engine/types";
 import { squadOf } from "../engine/world";
 import * as db from "./db";
 
@@ -54,6 +55,7 @@ interface FootballState {
   closeLive: () => void;
   setLivePlan: (plan: MatchPlan, touched: keyof MatchPlan) => void;
   applyXI: (ids: readonly (string | null)[]) => boolean;
+  setTrainingDay: (day: number, sessions: readonly TrainingSession[]) => void;
 }
 
 function newCareerId(): string {
@@ -219,6 +221,15 @@ export const useFootball = create<FootballState>()((set, get) => ({
     applyPlan(session, side, club);
     const world = { ...career.world, clubs: { ...career.world.clubs, [club.id]: club } };
     set({ career: { ...career, world }, live: projectSession(session), saveState: "unsaved" });
+  },
+
+  setTrainingDay: (day, sessions) => {
+    const career = get().career;
+    if (!career) return;
+    const next = writeTrainingDay(career, day, sessions);
+    if (next === career) return;
+    set({ career: next, saveState: "unsaved" });
+    void get().saveCareer();
   },
 
   applyXI: (ids) => {

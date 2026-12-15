@@ -5,6 +5,7 @@ import { CLUB_COLORS, CLUB_NAME_TEMPLATES, CREST_PATTERNS } from "./data/clubSty
 import { SHORT_NAME_MAX, cleanShortName, collapseSpaces, suggestShortName } from "./naming";
 import { Rng, hashSeed, randomSeedText } from "./rng";
 import { SAVE_VERSION } from "./saveFormat";
+import { welcomeMail } from "./training";
 import type { CareerSave, ClubColors, Country, CrestPattern, Difficulty } from "./types";
 import { generateWorld } from "./world";
 
@@ -145,6 +146,8 @@ export function createCareer(input: NewCareerInput, opts: { id: string; now: num
     standings: standingsFromEvents(world, calendar.events, country),
     finances: { balance: DIFFICULTIES[input.difficulty].startingBalance },
     heldMatch: null,
+    trainingPlans: {},
+    inbox: [welcomeMail(input.startYear, 0)],
   };
 }
 

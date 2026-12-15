@@ -356,6 +356,29 @@ export interface CareerSave {
   finances: { balance: number };
   /** Set on a match day until the user's match is played. Null on every other day. */
   heldMatch: HeldMatch | null;
+  /** Plans for the user's squad, keyed by `season:day`. A missing day is a rest day. */
+  trainingPlans: Record<string, TrainingSession[]>;
+  /** Newest first. The overview shows these instead of the old league ladder. */
+  inbox: ClubMail[];
+}
+
+export type TrainingCategory = "technical" | "mental" | "physical" | "defending" | "attacking" | "mixed" | "goalkeeping";
+
+export type TrainingTempo = "light" | "medium" | "heavy";
+
+/** One of the three groups on a training day. */
+export interface TrainingSession {
+  category: TrainingCategory;
+  tempo: TrainingTempo;
+  playerIds: string[];
+}
+
+export interface ClubMail {
+  id: string;
+  season: number;
+  day: number;
+  title: string;
+  body: string;
 }
 
 /** The small summary kept beside each save so the career list loads without reading whole saves. */
