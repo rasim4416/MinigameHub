@@ -12,7 +12,9 @@ import CalendarView from "./CalendarView";
 import Crest from "./Crest";
 import { formatMoney } from "./format";
 import LeagueView from "./LeagueView";
+import LiveMatch, { ReplayMatch } from "./LiveMatch";
 import MatchPlayback from "./MatchPlayback";
+import PreMatch from "./PreMatch";
 import SeasonRecap from "./SeasonRecap";
 import SquadView from "./SquadView";
 import { FormPips } from "./StandingsTable";
@@ -42,10 +44,15 @@ export default function CareerDashboard({ career }: { career: CareerSave }) {
   const matchOpen = useFootball((state) => state.matchOpen);
   const liveMatch = useFootball((state) => state.liveMatch);
   const closeMatch = useFootball((state) => state.closeMatch);
+  const phase = useFootball((state) => state.phase);
+  const replay = useFootball((state) => state.replay);
 
   return (
     <div className="fb-screen fb-dashboard">
       <SeasonRecap career={career} />
+      {phase === "pre" && <PreMatch />}
+      {phase === "live" && <LiveMatch />}
+      {replay && <ReplayMatch careerClubId={career.userClubId} match={replay} onClose={closeMatch} />}
       {matchOpen && liveMatch && <MatchPlayback key={liveMatch.eventId} career={career} match={liveMatch} onClose={closeMatch} />}
       <section
         className="fb-club-banner"
@@ -119,11 +126,15 @@ export default function CareerDashboard({ career }: { career: CareerSave }) {
 function TimeBar({ career }: { career: CareerSave }) {
   const advanceDay = useFootball((state) => state.advanceDay);
   const advanceToNextMatch = useFootball((state) => state.advanceToNextMatch);
+  const openPre = useFootball((state) => state.openPre);
   const busy = useFootball((state) => state.busy);
+  const held = Boolean(career.heldMatch);
   const next = nextUserFixture(career);
   const seasonOpen = career.calendar.events.some((event) => event.kind === "season_end" && event.status === "pending");
   const opponent = next ? career.world.clubs[next.homeClubId === career.userClubId ? next.awayClubId : next.homeClubId] : undefined;
-  const detail = next
+  const detail = held
+    ? `Maç günü · ${opponent?.identity.name ?? ""} karşısında kadroyu kur.`
+    : next
     ? `Sonraki maç ${formatShortDate({ season: next.season, day: next.day })} · ${next.homeClubId === career.userClubId ? "iç saha" : "deplasman"} · ${opponent?.identity.name ?? ""}`
     : seasonOpen
       ? "Ligdeki maçların bitti. Sezonu kapat, yükselme ve düşme belli olsun."
@@ -137,15 +148,15 @@ function TimeBar({ career }: { career: CareerSave }) {
       </div>
       <div className="fb-timebar__actions">
         <button type="button" className="fb-btn fb-btn--small" disabled={busy} onClick={() => void advanceDay()}>
-          Günü ilerlet
+          {held ? "Maça çık" : "Günü ilerlet"}
         </button>
         <button
           type="button"
           className="fb-btn fb-btn--small fb-btn--primary"
-          disabled={busy || (!next && !seasonOpen)}
-          onClick={() => void advanceToNextMatch()}
+          disabled={busy || (!next && !seasonOpen && !held)}
+          onClick={() => (held ? openPre() : void advanceToNextMatch())}
         >
-          {next ? "Sonraki maça" : "Sezonu bitir"}
+          {held ? "Kadroyu kur" : next ? "Sonraki maça" : "Sezonu bitir"}
         </button>
       </div>
     </div>

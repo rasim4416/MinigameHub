@@ -1,6 +1,7 @@
 import { CLUB_COLORS, CLUB_NAME_TEMPLATES, CREST_PATTERNS } from "./data/clubStyle";
 import { SQUAD_TEMPLATE } from "./data/positions";
 import { freshTactic, pitchForLevel } from "./form";
+import { planFromTactic } from "./match/plan";
 import { nameKey, suggestShortName } from "./naming";
 import { ageIn, generatePlayer } from "./players";
 import type { Rng } from "./rng";
@@ -89,11 +90,14 @@ export function generateWorld(rng: Rng, opts: WorldOptions): { world: World; use
       for (let slot = 0; slot < tier.clubsPerGroup; slot++) {
         const isUser = tierIndex === bottom && groupIndex === 0 && slot === 0;
         const level = isUser ? tier.level + USER_LEVEL_OFFSET[opts.difficulty] : Math.round(tier.level + rng.normal(0, 3));
+        const id = `c${nextId++}`;
+        const tactic = freshTactic(rng);
         const club: Club = {
-          id: `c${nextId++}`,
+          id,
           identity: isUser ? { ...opts.userClub } : aiIdentity(tierIndex),
           level,
-          tactic: freshTactic(rng),
+          tactic,
+          plan: planFromTactic(tactic, id),
           cohesion: clampStat(rng.normal(62, 7)),
           pitch: pitchForLevel(level),
         };

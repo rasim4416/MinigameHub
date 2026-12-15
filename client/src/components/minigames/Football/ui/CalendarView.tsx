@@ -15,6 +15,7 @@ function asPlayed(fixture: MatchEvent): PlayedMatch {
     result: fixture.result ?? { homeGoals: 0, awayGoals: 0 },
     commentary: fixture.commentary ?? null,
     weather: fixture.weather ?? null,
+    frames: fixture.frames ?? null,
   };
 }
 

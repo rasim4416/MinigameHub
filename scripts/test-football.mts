@@ -45,11 +45,13 @@ import {
   userClubOf,
 } from "../client/src/components/minigames/Football/engine/world.ts";
 import { processSeasonEnd } from "../client/src/components/minigames/Football/engine/lifecycle.ts";
-import { advanceDay, advanceToNextMatch, buildSeasonCalendar, clubSeasonLines, nextUserFixture } from "../client/src/components/minigames/Football/engine/calendar.ts";
+import { advanceDay, advanceToNextMatch, buildSeasonCalendar, clubSeasonLines, commitUserMatch, nextUserFixture, pendingUserMatch } from "../client/src/components/minigames/Football/engine/calendar.ts";
 import { calendarDay, firstMatchDay, weekdayOf } from "../client/src/components/minigames/Football/engine/dates.ts";
 import { doubleRoundRobin } from "../client/src/components/minigames/Football/engine/fixtures.ts";
 import { narrate } from "../client/src/components/minigames/Football/engine/match/commentary.ts";
-import { HOME_BOOST, duelChance, freshnessOf, pickXI, playMatch, weatherFactor } from "../client/src/components/minigames/Football/engine/match/play.ts";
+import { FORMATION_IDS, formationSlots } from "../client/src/components/minigames/Football/engine/match/formations.ts";
+import { BALANCED_PLAN, mentalityLean, withPlan } from "../client/src/components/minigames/Football/engine/match/plan.ts";
+import { HOME_BOOST, completeSession, createSession, duelChance, freshnessOf, pickXI, playMatch, playOut, substitute, weatherFactor } from "../client/src/components/minigames/Football/engine/match/play.ts";
 import type { MatchAction } from "../client/src/components/minigames/Football/engine/match/types.ts";
 import { applyMovements, buildDivisionTable, divisionLegend } from "../client/src/components/minigames/Football/engine/standings.ts";
 import type { Attributes, Club, Country, MatchEvent, Nationality, Player, StandingRow, World } from "../client/src/components/minigames/Football/engine/types.ts";
@@ -684,6 +686,7 @@ function played(id: string, day: number, home: string, away: string, homeGoals: 
     level: 40,
     identity: { name: id, shortName: id.toUpperCase(), countryId: "test", cityId: "x", colors: { primary: "#111", secondary: "#eee" }, pattern: "solid", founded: 1950 },
     tactic: { pressing: 50, tempo: 50, width: 50, line: 50 },
+    plan: { formation: "4-4-2", mentality: "balanced", tempo: "normal", pressing: "medium", line: "normal", width: "normal", lineup: [] },
     cohesion: 60,
     pitch: 50,
   });
@@ -1015,7 +1018,81 @@ function sampleAction(overrides: Partial<MatchAction>): MatchAction {
   assert.deepEqual(migrated.world.players[sampleId].attributes, current.world.players[sampleId].attributes);
   assert.ok(migrated.world.players[sampleId].form);
   assert.ok(migrated.world.clubs[current.userClubId].tactic);
+  assert.ok(migrated.world.clubs[current.userClubId].plan.formation);
+  assert.equal(migrated.heldMatch, null);
   assert.deepEqual(migrateSave(structuredClone(stripped)), migrated, "v3 migration is deterministic");
+}
+
+{
+  for (const id of FORMATION_IDS) {
+    const slots = formationSlots(id);
+    assert.equal(slots.length, 11, id);
+    assert.equal(slots.filter((slot) => slot.role === "GK").length, 1, id);
+  }
+  assert.ok(mentalityLean("very-defensive", 80, "defend") > 1);
+  assert.ok(mentalityLean("very-defensive", 80, "attack") < 1);
+  assert.ok(mentalityLean("very-attacking", 85, "attack") > mentalityLean("very-attacking", 40, "attack"));
+  const balanced = duelChance(60, 55);
+  const packed = duelChance(60 * mentalityLean("very-attacking", 60, "attack"), 55 * mentalityLean("very-defensive", 70, "defend"));
+  assert.ok(packed < balanced, "a deep block makes the same shot less likely");
+
+  const career = createCareer(baseInput(), { id: "desk", now: 21 });
+  const division = divisionOf(career.world, career.userClubId)!;
+  const opponentId = division.clubIds.find((id) => id !== career.userClubId)!;
+  const homeClub = career.world.clubs[career.userClubId];
+  const awayClub = career.world.clubs[opponentId];
+  const homeSquad = squadOf(career.world, career.userClubId);
+  const awaySquad = squadOf(career.world, opponentId);
+  const input = { homeClub, awayClub, homeSquad, awaySquad, day: 12, record: true };
+  const auto = pickXI(homeSquad, "4-4-2");
+  const flipped = auto.slice();
+  const swap = flipped[10];
+  flipped[10] = flipped[5];
+  flipped[5] = swap;
+  const again = pickXI(homeSquad, "4-4-2", flipped.map((player) => player.id));
+  assert.equal(again[10].id, flipped[10].id, "a chosen player keeps that slot");
+  assert.equal(again[5].id, flipped[5].id);
+
+  let defensive = 0;
+  let attacking = 0;
+  for (let i = 0; i < 14; i++) {
+    const seed = hashSeed(`mind-${i}`);
+    const low = withPlan(homeClub, { ...BALANCED_PLAN, mentality: "very-defensive" }, "mentality");
+    const high = withPlan(homeClub, { ...BALANCED_PLAN, mentality: "very-attacking" }, "mentality");
+    defensive += playMatch(new Rng(seed), { ...input, homeClub: low, record: false }).result.homeGoals;
+    attacking += playMatch(new Rng(seed), { ...input, homeClub: high, record: false }).result.homeGoals;
+  }
+  assert.ok(attacking > defensive, `attacking mentality scores more (${attacking} to ${defensive})`);
+
+  const session = createSession(new Rng(9), input);
+  const off = session.state.home.bodies[10].player.id;
+  const on = session.state.home.bench[0].id;
+  assert.equal(substitute(session, "home", off, on), null);
+  playOut(session);
+  const swapped = completeSession(session);
+  assert.equal(swapped.actions.some((action) => action.playerId === off), false, "a substituted player does not touch the ball");
+  assert.ok(swapped.effects.some((effect) => effect.playerId === on), "the replacement is on the teamsheet");
+
+  const held = advanceToNextMatch(career, { holdUserMatch: true });
+  assert.ok(held.save.heldMatch, "the user's match waits for a lineup");
+  const waiting = pendingUserMatch(held.save);
+  assert.ok(waiting && waiting.status === "pending");
+  const others = held.save.calendar.events.filter(
+    (event) => event.kind === "match" && event.day === held.save.date.day && event.id !== held.save.heldMatch?.eventId,
+  );
+  assert.ok(others.length > 0 && others.every((event) => event.kind === "match" && event.status === "done" && event.result));
+  const resumed = playMatch(new Rng(held.save.heldMatch!.rngState), {
+    homeClub: held.save.world.clubs[waiting!.homeClubId],
+    awayClub: held.save.world.clubs[waiting!.awayClubId],
+    homeSquad: squadOf(held.save.world, waiting!.homeClubId),
+    awaySquad: squadOf(held.save.world, waiting!.awayClubId),
+    day: held.save.date.day,
+    record: true,
+  });
+  const committed = commitUserMatch(held.save, resumed);
+  assert.equal(committed.heldMatch, null);
+  const stored = committed.calendar.events.find((event) => event.id === waiting!.id);
+  assert.ok(stored && stored.kind === "match" && stored.result && stored.frames && stored.frames.length > 10);
 }
 
 console.log("football: all tests passed");

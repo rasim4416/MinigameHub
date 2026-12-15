@@ -3,10 +3,10 @@ import { matchDayForRound, ROUND_GAP_DAYS } from "./dates";
 import { applyEffects, recoverOneDay } from "./form";
 import { doubleRoundRobin } from "./fixtures";
 import { processSeasonEnd } from "./lifecycle";
-import { playMatch } from "./match/play";
+import { playMatch, type MatchPlayed } from "./match/play";
 import { Rng } from "./rng";
 import { applyMovements, standingsFromEvents, type ClubMove } from "./standings";
-import type { Calendar, CalendarEvent, CareerSave, CommentaryLine, GameDate, MatchEvent, MatchResult, Standings, Weather, World } from "./types";
+import type { Calendar, CalendarEvent, CareerSave, CommentaryLine, GameDate, HeldMatch, MatchEvent, MatchResult, PitchFrame, Standings, Weather, World } from "./types";
 import { divisionOf, squadOf } from "./world";
 
 export interface PlayedMatch {
@@ -19,6 +19,7 @@ export interface PlayedMatch {
   /** Set for the user's match. Other scores stay on the table and are not narrated. */
   commentary: CommentaryLine[] | null;
   weather: Weather | null;
+  frames?: PitchFrame[] | null;
 }
 
 export interface SeasonRecap {
@@ -132,7 +133,21 @@ export function userFixtures(save: Pick<CareerSave, "calendar" | "userClubId">):
  * A season-end event then promotes and relegates, retires players, and opens
  * the next season's calendar. New systems add a `kind` and a branch here.
  */
-export function advanceDay(save: CareerSave): { save: CareerSave; report: DayReport } {
+/** The user's fixture when the day is waiting for a lineup. */
+export function pendingUserMatch(save: Pick<CareerSave, "calendar" | "heldMatch">): MatchEvent | null {
+  if (!save.heldMatch) return null;
+  const event = save.calendar.events.find((item) => item.id === save.heldMatch?.eventId);
+  return event?.kind === "match" ? event : null;
+}
+
+export interface ClockOptions {
+  /** Leave the user's match unplayed so the desk can name the eleven first. */
+  holdUserMatch?: boolean;
+}
+
+export function advanceDay(save: CareerSave, options?: ClockOptions): { save: CareerSave; report: DayReport } {
+  if (save.heldMatch) return { save, report: { date: save.date, matches: [], season: null } };
+
   // 1. Advance the date.
   const date: GameDate = { season: save.date.season, day: save.date.day + 1 };
 
@@ -148,11 +163,17 @@ export function advanceDay(save: CareerSave): { save: CareerSave; report: DayRep
   const rng = new Rng(save.rngState);
   let world: World = recoverOneDay(save.world);
   const scores = new Map<string, MatchResult>();
-  const extras = new Map<string, { commentary: CommentaryLine[] | null; weather: Weather | null }>();
+  const extras = new Map<string, { commentary: CommentaryLine[] | null; weather: Weather | null; frames: PitchFrame[] | null }>();
   const played: PlayedMatch[] = [];
+  let held: HeldMatch | null = null;
   for (const match of matches) {
     const userMatch = match.homeClubId === save.userClubId || match.awayClubId === save.userClubId;
-    const outcome = playMatch(rng.fork(match.id), {
+    const child = rng.fork(match.id);
+    if (userMatch && options?.holdUserMatch) {
+      held = { eventId: match.id, rngState: child.state };
+      continue;
+    }
+    const outcome = playMatch(child, {
       homeClub: world.clubs[match.homeClubId],
       awayClub: world.clubs[match.awayClubId],
       homeSquad: squadOf(world, match.homeClubId),
@@ -164,7 +185,8 @@ export function advanceDay(save: CareerSave): { save: CareerSave; report: DayRep
     scores.set(match.id, outcome.result);
     const commentary = userMatch ? outcome.commentary : null;
     const weather = userMatch ? outcome.weather : null;
-    extras.set(match.id, { commentary, weather });
+    const frames = userMatch ? outcome.frames : null;
+    extras.set(match.id, { commentary, weather, frames });
     played.push({
       eventId: match.id,
       divisionId: match.divisionId,
@@ -174,6 +196,7 @@ export function advanceDay(save: CareerSave): { save: CareerSave; report: DayRep
       result: outcome.result,
       commentary,
       weather,
+      frames,
     });
   }
 
@@ -181,7 +204,7 @@ export function advanceDay(save: CareerSave): { save: CareerSave; report: DayRep
     const result = scores.get(event.id);
     if (!result || event.kind !== "match") return event;
     const extra = extras.get(event.id);
-    return { ...event, result, commentary: extra?.commentary ?? null, weather: extra?.weather ?? null };
+    return { ...event, result, commentary: extra?.commentary ?? null, weather: extra?.weather ?? null, frames: extra?.frames ?? null };
   });
 
   // 5. Tables follow the stored scores, including today's.
@@ -218,14 +241,42 @@ export function advanceDay(save: CareerSave): { save: CareerSave; report: DayRep
       userRetirements: retired.retirements.filter((item) => item.clubId === save.userClubId).map((item) => item.name),
     };
   } else {
-    // 6. Mark today's events done.
+    // 6. Mark today's events done. A held user match stays pending until the desk plays it.
     const dueIds = new Set(due.map((event) => event.id));
+    if (held) dueIds.delete(held.eventId);
     events = events.map((event) => (dueIds.has(event.id) ? { ...event, status: "done" as const } : event));
   }
 
   return {
-    save: { ...save, date: finalDate, world, calendar: { events }, standings, rngState: rng.state },
+    save: { ...save, date: finalDate, world, calendar: { events }, standings, rngState: rng.state, heldMatch: held },
     report: { date: finalDate, matches: played, season: recap },
+  };
+}
+
+/** Writes the user's match onto the day that was left open for the lineup. */
+export function commitUserMatch(save: CareerSave, played: MatchPlayed): CareerSave {
+  const held = save.heldMatch;
+  if (!held) throw new Error("Bekleyen maç yok.");
+  const world = applyEffects(save.world, played.effects);
+  const events = save.calendar.events.map((event) => {
+    if (event.id !== held.eventId || event.kind !== "match") return event;
+    return {
+      ...event,
+      status: "done" as const,
+      result: played.result,
+      commentary: played.commentary,
+      weather: played.weather,
+      frames: played.frames,
+    };
+  });
+  const country = findCountry(world.countryId);
+  if (!country) throw new Error(`Unknown country ${world.countryId}.`);
+  return {
+    ...save,
+    world,
+    calendar: { events },
+    standings: standingsFromEvents(world, events, country),
+    heldMatch: null,
   };
 }
 
@@ -234,13 +285,15 @@ export function advanceDay(save: CareerSave): { save: CareerSave; report: DayRep
  * Empty days still run, so later systems booked on those days are not skipped.
  * With no user fixture left, this walks forward to the season roll.
  */
-export function advanceToNextMatch(save: CareerSave): { save: CareerSave; report: DayReport } {
+export function advanceToNextMatch(save: CareerSave, options?: ClockOptions): { save: CareerSave; report: DayReport } {
+  if (save.heldMatch) return { save, report: { date: save.date, matches: [], season: null } };
   let current = save;
   let report: DayReport = { date: save.date, matches: [], season: null };
   for (let step = 0; step < DAY_LIMIT; step++) {
-    const advanced = advanceDay(current);
+    const advanced = advanceDay(current, options);
     current = advanced.save;
     report = advanced.report;
+    if (current.heldMatch) break;
     const userPlayed = report.matches.some((match) => match.homeClubId === save.userClubId || match.awayClubId === save.userClubId);
     if (userPlayed || report.season) break;
     const more = current.calendar.events.some(
