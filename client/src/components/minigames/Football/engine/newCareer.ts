@@ -144,6 +144,7 @@ export function createCareer(input: NewCareerInput, opts: { id: string; now: num
     calendar,
     standings: standingsFromEvents(world, calendar.events, country),
     finances: { balance: DIFFICULTIES[input.difficulty].startingBalance },
+    heldMatch: null,
   };
 }
 

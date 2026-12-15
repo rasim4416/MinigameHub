@@ -1,3 +1,4 @@
+import { planFromTactic } from "./match/plan";
 import { Rng, hashSeed } from "./rng";
 import type { Club, Player, PlayerForm, Tactic, World } from "./types";
 
@@ -81,6 +82,17 @@ export function ensureMatchState(world: World): World {
 
   if (!clubs && !players) return world;
   return { ...world, clubs: clubs ?? world.clubs, players: players ?? world.players };
+}
+
+/** Adds a match plan for clubs saved before the desk could pick a shape. Does not touch the career rng. */
+export function ensurePlans(world: World): World {
+  let clubs: Record<string, Club> | null = null;
+  for (const club of Object.values(world.clubs)) {
+    if (club.plan) continue;
+    if (!clubs) clubs = { ...world.clubs };
+    clubs[club.id] = { ...club, plan: planFromTactic(club.tactic, club.id) };
+  }
+  return clubs ? { ...world, clubs } : world;
 }
 
 export function applyEffects(world: World, effects: readonly { playerId: string; form: PlayerForm }[]): World {

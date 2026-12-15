@@ -39,4 +39,8 @@ export interface MatchAction {
   penalty: boolean;
   card: Card;
   injury: "knock" | "serious" | null;
+  /** Who the pass, cross or shot was aimed at, when the move named them. */
+  targetId?: string | null;
+  /** A corner is a cross that restarted from the flag. */
+  corner?: boolean;
 }

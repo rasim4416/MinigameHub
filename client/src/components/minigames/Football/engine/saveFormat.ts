@@ -1,12 +1,12 @@
 import { buildSeasonCalendar } from "./calendar";
 import { ANADOLU, findCountry } from "./data/countries";
-import { ensureMatchState } from "./form";
+import { ensureMatchState, ensurePlans } from "./form";
 import { Rng } from "./rng";
 import { standingsFromEvents } from "./standings";
 import type { CareerMeta, CareerSave, Club, ClubIdentity, Difficulty, GameDate, Player, World } from "./types";
 import { generateWorld } from "./world";
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 type AnySave = Record<string, unknown> & { version: number };
 
@@ -50,6 +50,11 @@ const MIGRATIONS: Record<number, (save: AnySave) => AnySave> = {
     const world = save.world as World;
     return { ...save, world: ensureMatchState(world) };
   },
+  /** v4 had fitness but no shape, mentality or a held match. v5 fills the plan without touching the career rng. */
+  4: (save) => {
+    const world = ensurePlans(save.world as World);
+    return { ...save, world, heldMatch: null };
+  },
 };
 
 export class SaveFormatError extends Error {
@@ -82,6 +87,7 @@ function assertCurrentShape(save: AnySave): asserts save is AnySave & CareerSave
     Array.isArray(world.divisions) &&
     isObject(world.clubs[save.userClubId]) &&
     isObject((world.clubs[save.userClubId] as Club).tactic) &&
+    isObject((world.clubs[save.userClubId] as Club).plan) &&
     typeof (world.clubs[save.userClubId] as Club).cohesion === "number" &&
     typeof (world.clubs[save.userClubId] as Club).pitch === "number" &&
     Object.values(world.players as Record<string, Player>)

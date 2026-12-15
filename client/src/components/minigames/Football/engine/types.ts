@@ -89,7 +89,7 @@ export interface ClubIdentity {
   founded: number;
 }
 
-/** How the side tries to play. Each axis is 1–100. Edited in a later phase; the engine reads it now. */
+/** How the side tries to play. Each axis is 1–100. The match plan writes these when a control is moved. */
 export interface Tactic {
   /** How hard the team steps onto the opponent. */
   pressing: number;
@@ -101,12 +101,52 @@ export interface Tactic {
   line: number;
 }
 
+/** Outfield shape, not counting the goalkeeper. Every shape has ten outfield slots. */
+export type FormationId =
+  | "4-4-2"
+  | "4-3-3"
+  | "4-2-3-1"
+  | "4-1-4-1"
+  | "4-5-1"
+  | "4-4-1-1"
+  | "4-2-2-2"
+  | "4-1-2-1-2"
+  | "4-3-1-2"
+  | "3-5-2"
+  | "3-4-3"
+  | "3-4-1-2"
+  | "5-3-2"
+  | "5-4-1"
+  | "5-2-3";
+
+/** Risk the side is willing to take. It scales attacking and defending chances. */
+export type Mentality = "very-defensive" | "defensive" | "balanced" | "attacking" | "very-attacking";
+
+export type TempoLevel = "low" | "normal" | "high";
+export type PressLevel = "low" | "medium" | "high";
+export type LineLevel = "deep" | "normal" | "high";
+export type WidthLevel = "narrow" | "normal" | "wide";
+
+/** What the desk sends the team out with. The engine reads it on the next action. */
+export interface MatchPlan {
+  formation: FormationId;
+  mentality: Mentality;
+  tempo: TempoLevel;
+  pressing: PressLevel;
+  line: LineLevel;
+  width: WidthLevel;
+  /** Eleven player ids in slot order. Empty until someone picks a side. */
+  lineup: string[];
+}
+
 export interface Club {
   id: string;
   identity: ClubIdentity;
   /** Typical overall of the players this club produces; youth intake is drawn around it. */
   level: number;
   tactic: Tactic;
+  /** Shape, mentality and the chosen eleven. Derived from the tactic until the desk edits it. */
+  plan: MatchPlan;
   /** 1–100. How well the squad understands each other. Passes lean on this. */
   cohesion: number;
   /** 1–100. The home pitch. A poor surface makes the first touch and the pass less sure. */
@@ -209,6 +249,40 @@ export interface MatchEvent extends ScheduledEvent {
   /** The user's match only. Other fixtures keep the score and leave this empty. */
   commentary?: CommentaryLine[] | null;
   weather?: Weather | null;
+  /** The user's match only. One frame per logged action, so a reload can replay the pitch. */
+  frames?: PitchFrame[] | null;
+}
+
+/** A saved picture of one action, compact enough to keep for the user's match. */
+export interface PitchFrame {
+  minute: number;
+  half: 1 | 2;
+  /** The side that played the action. */
+  home: boolean;
+  bx: number;
+  by: number;
+  fx: number;
+  fy: number;
+  tx: number;
+  ty: number;
+  actorId: string;
+  kind: string;
+  result: string;
+  card: string;
+  corner: boolean;
+  goal: boolean;
+  penalty: boolean;
+  injury: boolean;
+  homeXI?: string[];
+  awayXI?: string[];
+  homeFormation?: FormationId;
+  awayFormation?: FormationId;
+}
+
+/** The forked rng of a user match that is waiting for a lineup. */
+export interface HeldMatch {
+  eventId: string;
+  rngState: number;
 }
 
 export interface SeasonEndEvent extends ScheduledEvent {
@@ -280,6 +354,8 @@ export interface CareerSave {
   calendar: Calendar;
   standings: Standings;
   finances: { balance: number };
+  /** Set on a match day until the user's match is played. Null on every other day. */
+  heldMatch: HeldMatch | null;
 }
 
 /** The small summary kept beside each save so the career list loads without reading whole saves. */
